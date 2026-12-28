@@ -1,0 +1,257 @@
+// Configuration loader for Agent-PvZ-endless static harness.
+// License: GPL-3.0 (see cpp/LICENSE).
+
+#ifndef AGENT_PVZ_HARNESS_CONFIG_H_
+#define AGENT_PVZ_HARNESS_CONFIG_H_
+
+#include "json_mini.h"
+
+#include <Windows.h>
+#include <algorithm>
+#include <climits>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace agent_pvz {
+
+// Base layer type matching src/agent_pvz/parser/lineup.py BASES and
+// external/pvztoolkit/inc/lineup.h base values (0=none, 1=lily_pad, 2=flower_pot, 3=grave).
+enum class BaseType : int {
+    None = 0,
+    LilyPad = 1,
+    FlowerPot = 2,
+    Grave = 3,
+};
+
+struct LineupCell {
+    int row = 1;            // 1-based [1..6]
+    int col = 1;            // 1-based [1..9]
+    BaseType base = BaseType::None;
+    bool base_im = false;
+    int plant = -1;         // -1 = empty, 0..47 = SeedType
+    bool imitater = false;  // alias: plant_im
+    bool wake = false;      // alias: plant_awake
+    bool pumpkin = false;
+    bool pumpkin_im = false;
+    bool coffee = false;
+    bool coffee_im = false;
+    bool ladder = false;
+    bool grave = false;
+};
+
+struct Probe {
+    int wave;
+    int rel_t;
+    std::string label;
+};
+
+struct SamplingRules {
+    bool enabled = true;
+    int damage_merge_window_cs = 50; // Diagnostic aggregation policy, in cs.
+    int merge_window_cs = 5; // ADR-0005, section 4
+    std::vector<Probe> extra_probes;
+    bool capture_incidents = false;
+    std::string incidents_dir;
+    int max_incidents = 5;
+};
+
+struct RunConfig {
+    bool capture_avz_logger = true;
+    SamplingRules sampling_rules;
+    // Matches AAsm::SURVIVAL_ENDLESS_STAGE_3 (13) in external/AsmVsZombies/inc/avz_asm.h.
+    int game_mode = 13;
+    // 0=DE, 1=NE, 2=PE, 3=FE, 4=RE, 5=ME (AMainObject::Scene at +0x554c).
+    int scene = 2;
+    int target_rounds = 3;
+    float game_speed = 1.0f;
+    bool unlimited_sun = false;
+    bool auto_collect = true;
+    bool background_running = true;
+    bool reset_lineup_each_round = false;
+    bool reset_cobs_each_round = true;
+    // "average" (ASetZombieMode::AVERAGE) or "internal" (ASetZombieMode::INTERNAL).
+    std::string zombie_mode = "average";
+    std::vector<int> zombies;
+    std::string telemetry_path;
+    std::string config_path;
+    std::vector<LineupCell> lineup_cells;
+};
+
+inline std::string GetEnvString(const char* name) {
+    DWORD needed = GetEnvironmentVariableA(name, nullptr, 0);
+    if (needed == 0)
+        return "";
+    std::string val(needed, '\0');
+    DWORD got = GetEnvironmentVariableA(name, val.data(), needed);
+    if (got == 0)
+        return "";
+    if (!val.empty() && val.back() == '\0')
+        val.pop_back();
+    else
+        val.resize(got);
+    return val;
+}
+
+inline std::string ResolveDefaultPath(const char* suffix) {
+    std::string temp = GetEnvString("TEMP");
+    if (temp.empty())
+        temp = GetEnvString("TMP");
+    if (temp.empty())
+        temp = "C:\\Windows\\Temp";
+    if (!temp.empty() && temp.back() != '\\' && temp.back() != '/')
+        temp.push_back('\\');
+    return temp + "agent_pvz\\" + suffix;
+}
+
+inline BaseType ParseBaseType(const json::Value* v) {
+    if (!v || v->is_null())
+        return BaseType::None;
+    if (v->is_number()) {
+        int id = v->as_int(0);
+        if (id >= 0 && id <= 3)
+            return static_cast<BaseType>(id);
+        return BaseType::None;
+    }
+    if (v->is_string()) {
+        const std::string& s = v->str_val;
+        if (s == "lily_pad" || s == "lily") return BaseType::LilyPad;
+        if (s == "flower_pot" || s == "pot") return BaseType::FlowerPot;
+        if (s == "grave") return BaseType::Grave;
+    }
+    return BaseType::None;
+}
+
+inline bool LoadRunConfig(RunConfig& cfg, std::string& err_out) {
+    cfg = RunConfig{};
+    std::string path = GetEnvString("AGENT_PVZ_RUN_CONFIG");
+    if (path.empty())
+        path = ResolveDefaultPath("run_config.json");
+    cfg.config_path = path;
+    cfg.telemetry_path = ResolveDefaultPath("telemetry.jsonl");
+
+    std::ifstream ifs(path, std::ios::in | std::ios::binary);
+    if (!ifs.is_open()) {
+        err_out = "cannot open run config: " + path;
+        return false;
+    }
+    std::ostringstream oss;
+    oss << ifs.rdbuf();
+    std::string content = oss.str();
+    // Strip UTF-8 BOM if present.
+    if (content.size() >= 3 &&
+        static_cast<unsigned char>(content[0]) == 0xEF &&
+        static_cast<unsigned char>(content[1]) == 0xBB &&
+        static_cast<unsigned char>(content[2]) == 0xBF) {
+        content.erase(0, 3);
+    }
+
+    json::Value root;
+    if (!json::Parse(content, root, err_out)) {
+        err_out = "JSON parse error in " + path + ": " + err_out;
+        return false;
+    }
+    if (!root.is_object()) {
+        err_out = "run_config.json root must be an object";
+        return false;
+    }
+
+    if (auto* v = root.get("game_mode")) cfg.game_mode = std::clamp(v->as_int(13), 0, 73);
+    if (auto* v = root.get("scene")) cfg.scene = std::clamp(v->as_int(2), 0, 5);
+    if (auto* v = root.get("target_rounds")) cfg.target_rounds = std::max(1, v->as_int(3));
+    if (auto* v = root.get("game_speed")) cfg.game_speed = static_cast<float>(v->as_double(1.0));
+    if (auto* v = root.get("unlimited_sun")) cfg.unlimited_sun = v->as_bool(false);
+    if (auto* v = root.get("auto_collect")) cfg.auto_collect = v->as_bool(true);
+    if (auto* v = root.get("background_running")) cfg.background_running = v->as_bool(true);
+    if (auto* v = root.get("reset_lineup_each_round")) cfg.reset_lineup_each_round = v->as_bool(false);
+    if (auto* v = root.get("reset_cobs_each_round")) cfg.reset_cobs_each_round = v->as_bool(true);
+    if (auto* v = root.get("zombie_mode"); v && v->is_string()) cfg.zombie_mode = v->as_string("average");
+    if (auto* v = root.get("telemetry_path"); v && v->is_string() && !v->str_val.empty()) {
+        cfg.telemetry_path = v->str_val;
+    }
+
+    if (auto* v = root.get("capture_avz_logger")) cfg.capture_avz_logger = v->as_bool(true);
+    if (auto* v = root.get("sampling_rules"); v && v->is_object()) {
+        auto& rules = cfg.sampling_rules;
+        if (auto* f = v->get("enabled")) rules.enabled = f->as_bool(true);
+        if (auto* f = v->get("merge_window_cs")) rules.merge_window_cs = std::max(0, f->as_int(5));
+        if (auto* f = v->get("damage_merge_window_cs")) {
+            if (!f->is_number() || f->num_val < 0 || f->num_val > INT_MAX ||
+                f->num_val != static_cast<int>(f->num_val)) {
+                err_out = "damage_merge_window_cs must be a non-negative integer";
+                return false;
+            }
+            rules.damage_merge_window_cs = static_cast<int>(f->num_val);
+        }
+        if (auto* f = v->get("capture_incidents")) rules.capture_incidents = f->as_bool();
+        if (auto* f = v->get("incidents_dir")) rules.incidents_dir = f->as_string();
+        if (auto* f = v->get("max_incidents")) rules.max_incidents = std::max(0, f->as_int(5));
+        if (auto* f = v->get("extra_probes"); f && f->is_array()) {
+            for (const auto& p : f->arr_val) {
+                auto* wave = p.get("wave");
+                auto* time = p.get("rel_t");
+                auto* label = p.get("label");
+                if (!wave || wave->as_int() < 1 || !time || !time->is_number() ||
+                    !label || !label->is_string()) {
+                    err_out = "invalid extra_probe: expected wave, rel_t and label";
+                    continue;
+                }
+                rules.extra_probes.push_back({wave->as_int(), time->as_int(), label->str_val});
+            }
+        }
+    }
+
+    if (auto* v = root.get("zombies"); v && v->is_array()) {
+        cfg.zombies.clear();
+        for (const auto& z : v->arr_val) {
+            if (z.is_number()) {
+                int ztype = z.as_int(-1);
+                if (ztype >= 0 && ztype <= 32)
+                    cfg.zombies.push_back(ztype);
+            }
+        }
+    }
+
+    if (auto* v = root.get("lineup_cells"); v && v->is_array()) {
+        cfg.lineup_cells.clear();
+        cfg.lineup_cells.reserve(v->arr_val.size());
+        for (const auto& item : v->arr_val) {
+            if (!item.is_object())
+                continue;
+            LineupCell cell;
+            if (auto* f = item.get("row")) cell.row = f->as_int(0);
+            if (auto* f = item.get("col")) cell.col = f->as_int(0);
+            if (cell.row < 1 || cell.row > 6 || cell.col < 1 || cell.col > 9)
+                continue;
+            cell.base = ParseBaseType(item.get("base"));
+            if (auto* f = item.get("base_im")) cell.base_im = f->as_bool(false);
+            if (auto* f = item.get("plant"); f && f->is_number()) {
+                int p = f->as_int(-1);
+                cell.plant = (p >= 0 && p <= 47) ? p : -1;
+            }
+            if (auto* f = item.get("imitater")) cell.imitater = f->as_bool(false);
+            else if (auto* f = item.get("plant_im")) cell.imitater = f->as_bool(false);
+
+            if (auto* f = item.get("wake")) cell.wake = f->as_bool(false);
+            else if (auto* f = item.get("plant_awake")) cell.wake = f->as_bool(false);
+
+            if (auto* f = item.get("pumpkin")) cell.pumpkin = f->as_bool(false);
+            if (auto* f = item.get("pumpkin_im")) cell.pumpkin_im = f->as_bool(false);
+            if (auto* f = item.get("coffee")) cell.coffee = f->as_bool(false);
+            if (auto* f = item.get("coffee_im")) cell.coffee_im = f->as_bool(false);
+            if (auto* f = item.get("ladder")) cell.ladder = f->as_bool(false);
+            if (auto* f = item.get("grave")) cell.grave = f->as_bool(false);
+            if (cell.base == BaseType::Grave)
+                cell.grave = true;
+
+            cfg.lineup_cells.push_back(cell);
+        }
+    }
+
+    return err_out.empty();
+}
+
+} // namespace agent_pvz
+
+#endif // AGENT_PVZ_HARNESS_CONFIG_H_

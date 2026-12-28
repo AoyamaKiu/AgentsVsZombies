@@ -1,0 +1,102 @@
+# C++ 静态测试脚手架与注入器目录
+
+本目录存放遵循 GPL-3.0 协议的 32 位 C++ 静态测试脚手架（`libagent_harness.a`）与轻量 DLL（动态链接库）注入器（`injector.exe`）。三段式静态链接架构的设计动机与诊断模型详见 [算法设计与核心模型说明](../docs/design-and-algorithms.md)。
+
+## 目录结构
+
+| 路径 | 职责说明 |
+| :--- | :--- |
+| `LICENSE` | GPL-3.0 许可文本副本，与仓库根目录 `LICENSE`（`GPL-3.0-only`）内容一致 |
+| `harness/json_mini.h` | 零依赖 JSON（JavaScript 对象表示法）解析器与字符串转义工具 |
+| `harness/harness_config.h` | 读取 `run_config.json`（优先环境变量 `AGENT_PVZ_RUN_CONFIG`，回退 `%TEMP%\agent_pvz\run_config.json`；由 `agents_vs_zombies.runtime.runner` 兼容注入） |
+| `harness/pvz_lineup_ops.{h,cpp}` | 进程内原生布阵、清场、蘑菇唤醒、土豆雷与阳光菇催熟、玉米炮首帧就绪重置及返回主界面 |
+| `harness/harness.cpp` | 高优先级 AvZ2 有序钩子（`-10000` / `10000`）、多轮状态追踪、自动进关与 JSONL（换行分隔 JSON）遥测输出 |
+| `harness/telemetry.{h,cpp}` | 双点观测、操作关联、固定阵型损伤、刷新与快照合并 |
+| `harness/incident.cpp` | 可选客户区抓拍与异步 BMP 写入 |
+| `injector/injector.cpp` | 32 位 `popcapgame1.exe`（PvZ `1.0.0.1051 EN`）DLL 注入与卸载工具 |
+
+## 编译与链接方式
+
+必须使用 32 位 `llvm-mingw` 工具链（`i686-w64-mingw32-clang++.exe`），禁止使用 64 位 `g++`。若源码位于含中文字符的路径，须先拷贝至纯 ASCII 临时目录后再编译。
+
+```text
+# 1. 编译静态库 libavz.a 与 libagent_harness.a
+i686-w64-mingw32-clang++.exe -m32 -std=c++20 -fexperimental-library -O2 -Wall -I<avz>/inc -c ...
+i686-w64-mingw32-ar.exe rcs libagent_harness.a harness.o pvz_lineup_ops.o telemetry.o incident.o
+
+# 2. 编译 32 位注入器 injector.exe
+i686-w64-mingw32-clang++.exe -m32 -std=c++20 -O2 -Wall -Wextra -municode -static injector.cpp -lkernel32 -luser32 -o injector.exe
+
+# 3. 链接业务脚本（必须使用 --whole-archive 保留静态钩子构造函数与 DllMain）
+i686-w64-mingw32-clang++.exe -shared -m32 -fexperimental-library -static-libgcc -static-libstdc++ \
+  script.o -Wl,--whole-archive libagent_harness.a libavz.a -Wl,--no-whole-archive \
+  -lgdi32 -luser32 -lkernel32 -ldbghelp -o run_session.dll
+```
+
+## 帧内遥测配置
+
+`runtime.runner.SessionOptions` 可传入 `capture_avz_logger` 与 `sampling_rules`。下面是 `run_config.json` 的增量示例。未提供时默认启用采样与日志转发，合并窗为 5 cs，探针列表与截图目录为空，截图关闭，最多尝试 5 次。
+
+```json
+{
+  "capture_avz_logger": true,
+  "sampling_rules": {
+    "enabled": true,
+    "merge_window_cs": 5,
+    "damage_merge_window_cs": 50,
+    "extra_probes": [{"wave": 10, "rel_t": 450, "label": "检查落点"}],
+    "capture_incidents": false,
+    "incidents_dir": "C:/Temp/agent_pvz/incidents",
+    "max_incidents": 5
+  }
+}
+```
+
+`merge_window_cs` 默认 5 cs，仅合并操作生效快照。`damage_merge_window_cs` 默认 50 cs，为非负整数。同株相邻扣血间隔不超过该值时累计伤害，回血、移除或轮末立即结算。
+
+- `BeforeScript<-10000>` 将 AvZ 内部 WARNING、ERROR 转给 `HarnessLogger`。关闭采样仍保留日志和旧事件。显式关闭日志接管会恢复上游默认行为。用户直接调用的弹窗、上游异常处理直接调用的 `AMsgBox::Show` 不经过内部日志器。
+- `BeforeTick<-10000>` 读取上次原生更新结果，`AfterTick<10000>` 比较同一时钟内脚本造成的变化。首帧由 `EnterFight` 建立基线。每轮按 `GameClock` 去重，普通帧只更新内存。探针在脚本执行后按 `ANowTime(wave)` 精确匹配，每轮每条至多触发一次。负时刻要求 AvZ 已知该波刷新时间。
+- 启用截图并设置 ASCII 目录后，每轮首次 `core` 损失和战败各触发一次，同一轮同一时钟共用一次尝试。上限按会话计算，含失败。游戏线程只复制客户区像素，后台写入 24 位无压缩 BMP，回合结束前收齐结果。最小化、无效窗口或 GDI 错误会记录失败。遮挡或渲染模式也可能影响像素内容。
+
+## JSONL 读取约定
+
+每行独立 UTF-8 JSON，逐行刷新。原有 `session_start / round_start / wave / round_end / session_end` 保持原字段。新事件共有 `event, round_index, wave, clock`。时钟单位为 cs，行列从 1 起，波前 `wave=0`。快照合并与后台截图可能延迟落盘，离线按 `(round_index, clock)` 稳定排序。对象 ID 为含代次的无符号 32 位整数，操作按 `(round_index, op_id)` 关联。
+
+| 事件 | 字段与语义 |
+| :--- | :--- |
+| `op_placed`、`op_impact` 的 `kind=cob` | `op_id, cob_id, row, col, target_x, target_y, target_row, target_col`。生效另含 `projectile_id`。坐标是点击像素，列为像素反算值，行采用棋盘换算。按炮口、目标和弹体 ID 关联，下降后消失视作落地。 |
+| `op_placed` 的 `kind=plant / script_removed` | `op_id, plant_id, type, row, col, imitater`。基线已有的操作植物带 `baseline=true`。模仿者使用目标类型，变身沿用操作号。铲除或替换产生独立操作，原植物已有操作号时附 `parent_op_id`。 |
+| `op_impact` 的 `kind=special / squished_special / squash / wakeup` | `op_id, plant_id, type, row, col`。咖啡豆唤醒另含 `woken_plant_id`，蘑菇后续生效的 `parent_op_id` 指向咖啡豆。清醒灰烬受压会直接消失，提前生效由倒计时、消失与攻击范围推断。 |
+| `wave_refresh` | `wave` 为新波，`previous_wave, actual_len_cs` 描述刚结束的波，首波记录波前时长。`trigger_mode=hp_threshold / timeout / script_forced`，`trigger_clock` 记录原生跳到 200、自然降到 200 或脚本修改时刻，未观察到时取刷新时钟。资源为 `sun, cob_cds:[[cob_id,row,col,cd_cs]], card_cds:{AvZ卡号字符串:cd_cs}, stored_ice_cells:[[row,col]], zombies`。 |
+| `anomaly` 的 `kind=plant_lost / plant_damaged` | `plant_id, type, row, col, layer, hp, cause, confidence, attacker_type, attacker_wave, attacker_x, zombies`。层为 `core / armor / support`，损失时 HP 取最后存活值。伤害另含 `damage, first_clock, last_clock`，超过合并窗未继续受伤、回血、移除或轮末时结算。原因有 `bungee / crushed / eating / hammer / drive_over / unknown`。蹦极目标 ID 命中为 `high`，同行攻击区推断为 `low`，未知为 `unknown` 且攻击者三字段为 null。 |
+| `anomaly` 的 `kind=avz_warn / avz_error` | `message` 立即写出。当前战斗帧已有采样时附 `zombies`。 |
+| `extra_probe` | `wave, rel_t, label, zombies`，波次按探针配置。 |
+| `incident_capture` | `incident_id, incident_clock, capture_clock, bmp_path, width, height, ok, error`。文件名为 `r<round>_w<wave>_c<clock>.bmp`。成功时 `error` 为空字符串。 |
+
+`zombies`、`pre_zombies`、`post_zombies` 均为紧凑数组，每只按 `[id,row,type,hp,max_hp,x,from_wave,phase,flags,one_hp,one_max_hp,two_hp,two_max_hp]` 排列。三对血量分别表示本体、一类防具（头盔）、二类防具（盾）的当前值和最大值。离线聚类与伤害统计使用本体加一类防具，二类盾单列。历史 10 元组末项 `armor_hp` 无法拆分，按一类防具处理，新增三项补零。
+
+非负出生波加一，负值原样保留。标志位依次为减速 1、冻结 2、啃食 4、升起 8、巨人投掷 16、碾压 32、魅惑 64。上游无独立的存活僵尸受压标志，小推车死亡状态已被存活过滤，32 保留为零。
+
+按 `(round_index, snapshot_id)` 查找前后快照。每组首行携带 `pre_clock, post_clock, pre_zombies, post_zombies`，其余行只引用同一编号。缺帧用时钟 -1 和数组 null，空场用 []。生效事件以组内首个时钟为起点，在 `merge_window_cs` 内共用首次生效前 1 cs 与末次生效后 1 cs 的快照，设为 0 仅合并同帧。刷新、植物异常和探针另按同帧共用前后快照。日志与布置、截图事件不等待未来帧。
+
+## 离线帧测试
+
+`harness/tests/frames.cpp` 使用 AvZ 的真实结构访问器和合成内存，不启动游戏。用 Python `subprocess.run` 调用上述 i686 编译器，传入 `-std=c++20 -m32 -fexperimental-library -static -Wall -O2 -Icpp/harness/tests -I<avz>/inc cpp/harness/tests/frames.cpp cpp/harness/telemetry.cpp cpp/harness/incident.cpp -lgdi32 -luser32 -o <临时目录>/frames.exe` 后运行产物。测试专用头目录只用于此目标。生产构建由 `builder.py` 自动收集 `cpp/harness/` 顶层所有 `.cpp`。
+
+## 上游代码与偏移溯源
+
+`cpp/harness/` 与 `cpp/injector/` 使用的内存偏移、原生函数调用约定与机制均核对自以下上游开源仓库，不引入未经核验的偏移常量：
+
+| 上游仓库 | 许可证 | 借鉴或核验内容 | 对应文件 |
+| :--- | :--- | :--- | :--- |
+| `external/AsmVsZombies` | GPL-3.0 | 静态链接框架、`AOrdered*Hook` 有序钩子、`AEnterGame`/`AReloadMode`/`ASetGameSpeed`/`ASetZombies`/`AAsm::RemovePlant`/`AAsm::CollectItem`、`APvzBase`/`AMainObject`/`APlant`/`AZombie` 结构偏移、`0x4140c5 == 0x0019b337` 版本签名、`0x452cb0` 与 `0x44feb0` 调用约定 | `CMakeLists.txt`、`inc/avz_{state_hook,script,memory,asm,pvz_struct,smart}.h`、`src/avz_{script,asm,cob_manager}.cpp`、`tools/injector/src/injector.cpp` |
+| `external/pvztoolkit` | GPL-3.0 | `SetLineup` 分层布阵顺序（清场→睡莲/花盆→主植物/唤醒/催熟→南瓜→咖啡豆→墓碑→梯子）、`1.0.0.1051 EN` 原生函数地址（`0x40d120`、`0x466b80`、`0x426620`、`0x408f40`、`0x44d000`、`0x45e860`）、`may_sleep[48]` 掩码、后台运行补丁（`0x0054eba8`: `0x2e74` ↔ `0x00eb`） | `src/data.cpp`（`L417-605`）、`src/pvz.cpp`（`L101, 984-1035, 1199-1253, 1602, 1769, 2108-2180, 2542-2548`）、`inc/lineup.h`（`L27-32`） |
+| `external/PlantsVsZombies-decompilation` | 许可效力存疑（上游 `LICENSE.txt` 为未填写权利人的 MIT 模板；仅核对事实性符号与偏移） | `LawnApp::mTitleScreen`（`+0x76c`）、`mLoadingZombiesThreadCompleted`（`+0x800`）、`mBoardResult`（`+0x888`）、`TitleScreen::mLoadingThreadComplete`（`+0xa1`）、`STATE_COBCANNON_READY`（`37`）、`DoBackToMain`/`LoadingCompleted`/`ImitaterMorph`/`UpdateFrames` 行为核验 | `LawnApp.h`（`L59, 75, 104`）、`LawnApp.cpp`（`L643, 1585, 1765-1775`）、`Lawn/Widget/TitleScreen.{h,cpp}`、`Lawn/Plant.cpp`（`L1697, 4448`）、`ConstEnums.h`（`L103-109`） |
+| `external/AsmVsZombies` | GPL-3.0 | 钩子顺序、日志器、对象 ID 与存活、棋盘计时、窗口句柄、卡片及炮 CD、格点坐标 | `inc/avz_{pvz_struct,iterator,types,logger,state_hook}.h`、`src/avz_script.cpp:38-51,149-169,195-215`、`src/avz_logger.cpp:4-35,197-203`、`src/avz_time_queue.cpp:99-132,242-255`、`src/avz_memory.cpp:440-458`、`src/avz_card.cpp:250-261`、`src/avz_click.cpp:46-53` |
+| `external/PlantsVsZombies-decompilation` | 仅核对事实 | 代次与槽位、刷新、坐标、炮弹初始位置与落地、特殊植物倒计时和变身 | `Sexy.TodLib/DataArray.h:11-12,83-84,117,142`、`GameConstants.h:17-18`、`ConstEnums.h:788`、`Lawn/Board.cpp:48-50,5403-5513,9013-9078`、`Lawn/GameObject.h:14-22`、`Lawn/Plant.h:20-71,155-188`（目标 +0x80/84、模仿 +0x138）、`Lawn/Plant.cpp:1542-1550,2337-2351,2547-2607,4337-4456,4505-4514,4693-4705,4803-4812`、`Lawn/Projectile.h:30-35,50-51`（X +0x30、Z 速度 +0x44）、`Lawn/Projectile.cpp:497-615` |
+| `external/PlantsVsZombies-decompilation` | 仅核对事实 | `mBodyHealth/mBodyMaxHealth` +0xC8/+0xCC、`mHelmHealth/mHelmMaxHealth` +0xD0/+0xD4、`mShieldHealth/mShieldMaxHealth` +0xDC/+0xE0 | `Lawn/Zombie.h:131-140`，当前值对应 `external/AsmVsZombies/inc/avz_pvz_struct.h` 的 `Hp()/OneHp()/TwoHp()` |
+| `external/PlantsVsZombies-decompilation` | 仅核对事实 | 僵尸状态、魅惑 +0xb8、攻击区宽 +0xa4、蹦极目标 +0x128、植物受击范围 | `ConstEnums.h:1216-1289`、`Lawn/Zombie.h:118-153`、`Lawn/Zombie.cpp:1168-1176,2048-2063,4136-4139,6336-6352,6472-6487,8278-8299`、`Lawn/Plant.cpp:5179-5201` |
+
+## 开源许可说明
+
+本仓库整体（含本子目录与 Python 核心代码）遵循 `GPL-3.0-only` 协议，许可全文见仓库根目录 `LICENSE`，本目录的 `LICENSE` 为其副本；PVZ 中文 Wiki 原始语料（本地准备，不随仓库分发）保持 CC BY-SA 4.0 协议。

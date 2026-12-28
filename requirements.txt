@@ -1,0 +1,5 @@
+# Python runtime dependencies for AgentsVsZombies.
+# Core offline modules (parser, analyzer, compiler, diagnostics, runtime) use
+# the Python 3.11+ standard library only and require no third-party pip packages.
+# External C++ repositories are NOT managed via pip; run:
+#   avz-agent deps sync --profile runtime

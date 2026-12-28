@@ -1,0 +1,84 @@
+# M2a 棋盘推演与计划检查
+
+`check-plan` 根据阵型、预定波长与操作生效时刻做离线验算。只依赖 Python 3.11+ 标准库。检查器不启动游戏，也不生成 C++。
+
+```text
+python -m agents_vs_zombies check-plan examples/pe10.json
+python -m agents_vs_zombies check-plan examples/pe10.json --detail
+python -m agents_vs_zombies check-plan examples/pe24.json --json
+python -m agents_vs_zombies check-plan plan.json --lineup CODE
+```
+
+默认输出精炼中文总结（按 `P0 / P1 / P2` 分类聚合，便于人工快速审阅日志）；追加 `--detail` 输出完整逐波坐标与时间轴；追加 `--json` 输出完整机器可读结构。退出码 0 表示没有 P0，1 表示有 P0，2 表示输入无效。P1 需要核对实际移动、分支与站位。P2 提示阳光、存冰和换炮条件。零 P0 仍可能有漏炸风险。
+
+## 最小计划
+
+下例用十炮阵重复检查两波，时间单位为 cs。设第一波刷新为全局时刻 0。
+
+```json
+{
+  "lineup": "LI43NMQIf+0BJn+XFVJsVKYzdt9sSCAUtBC4dszuTGQYUlTsWEF5Vg==",
+  "scene": "PE",
+  "wavelength": 750,
+  "zombies": ["giga", "football", "dancing"],
+  "repeat": true,
+  "sun": 500,
+  "slots": {"puff": 2},
+  "waves": [
+    {"waves": "1-2", "ops": [
+      {"op": "cob", "t": 550, "rows": [2, 5], "col": 8.2}
+    ]}
+  ]
+}
+```
+
+- `lineup` 接受紧凑码或旧版明文。命令行 `--lineup` 优先。可用 `scene` 限制场地。
+- `waves` 是一组互不重叠的波组。每组的 `waves` 可填单个波号或 `"1-8,11-18"`。合并后须连续，范围为 1 至 20。完整一轮总检查跨轮复用，片段默认只检查内部，`repeat: true` 可闭合片段。
+- 波组使用 `ops` 或 `cycle`。后者为多个 `{"ops": [...]}`，在每段连续波号内从第一步重新循环。步骤可覆盖组或全局的 `wavelength` 和 `zombies`。重复波、空循环、未用步骤、未知字段和重复 JSON 键均报错。
+- 可选 `zombies` 指定需防御的种类，默认取场地可用的全部建模种类。支持 `pole, zomboni, dancing, dolphin, football, garg, giga, digger`。伴舞与小鬼从母体推导。空数组只验资源。默认按高旗环境，不预测随机出怪。
+- `game_speed` 仅用于稳定性提示。`sun` 为可选初始阳光，未提供时仅累计支出。`slots` 表示各类卡可轮用的独立冷却槽数，默认各 1。检查器不替计划验证选卡组合。
+
+## 操作字段
+
+`t` 为本波刷新后的生效时刻，取 0 至波长之间的整数。检查器自动反推发炮和用卡时刻，允许提前到上一波。坐标从 1 起，`rows` 会原序展开为多次操作，如 `[2,5,2,5]` 共耗四门炮。植物使用整数列，炮可用小数列。
+
+| op | 参数与含义 |
+| --- | --- |
+| cob | `row` 或 `rows` 加 `col`，一发对应一次爆炸 |
+| ending_cleanup | 同 cob，写实际选择的补炮分支。可加 `targets: ["ADIGGER_ZOMBIE"]` 检查矿工过滤，目标列表不改变爆炸范围 |
+| coral_clear | 默认用冰。炮消时填 `card: "cob"` 并给水路坐标 |
+| ice | 冰生效，坐标可省。白昼 `stored: true` 消耗存冰，账本只计咖啡，另验补冰容量 |
+| cherry / doom / jalapeno | 需要种植坐标，按圆形或整行计伤 |
+| fodder | 需要种植坐标。可填 `card` 为 `puff`（默认）、`sun_shroom`、`squash`、`tall_nut`、`lily`、`pot`。仅算卡片、阳光和接触线。`passive: false` 表示按条件垫巨人，跳过被动垫材冲突提示 |
+| shovel | 给坐标与移除的 `card`，检查付费高坚果浪费 |
+
+## 报告口径
+
+- `cob_timeline` 按全局发射时间排列，`ready_cs` 从发射起算。对每次发射向前找相隔炮数的那次发射，允许回溯多轮。`cob_reuse_margin` 是所有复用间隔减 3475 的最小值。屋顶按效果顺序预留炮并检查尾列轮换。陆路按有目标的 373 cs、水路按 378 cs 反推，不预测空行延迟。参见[轨道理论 §3](knowledge/03-orbit-and-rhythm-theory.md)。
+- `duration_cs` 只累计波长。炮与卡每跨一次完整的 w20 到下轮 w1，另加 `transition_cs = 599`。第 2 轮起首波倒计时初值为 600，首次递减后剩 599 cs。未叠加退场白字的 500 cs 或选卡等待。片段循环的过渡时间为 0。依据[出怪与刷新 §4.1](knowledge/02-spawning-refresh-and-board.md) 第 297、315、461 行，`GameConstants.h:L41`、`Board.cpp:L1233-1235,1954,5461,5486-5488`。
+- `card_ledger` 同样按实际时刻与槽数闭合。白昼冰核按 298 cs 提前量计咖啡与现种卡，夜间及樱辣按 100 cs。指定坐标时为空水格、屋顶格补算首次载体。阳光不含自然收入、运行时修补和存冰补货。不模拟弹坑、动态叠种或铲种合法性。
+- 存冰以睡眠寒冰菇（`0x0E`）为初始库存，另计操作明确指定的空存冰位。咖啡使用时必须有库存，冰生效时腾出位置。按 `slots.ice`（默认 1，双冰填 2）和每卡 5000 cs 冷却（`Plant.cpp:L39`）估算最快补货。双冰开局满位、w1 至 w3 未用冰且后续依赖补货时提示 P2 `ICE_STOCK_IDLE`。任一唤醒时刻供不应求，或重复周期内补冰及现种总量超过持续供给时，报 P1 `STORED_ICE_DEFICIT`。按总库存估算，未排定逐格补种或现种卡与补货的具体轮换。
+
+### 坐标与命中
+
+`waves[].snapshots` 在各生效时刻及波末给出 `rows`、跨波巨人 `carry` 与逐落点 `coverage`。坐标为存活且未受阻时的内存 mX 和对应列。快端沿用 M1 最大速度参数，慢端按最小动画均速，冰瓜覆盖行允许持续减速。冰车分段求解。伴舞按首召窗口与最大剩余埋深估算。
+
+- `ice` 和冰消珊瑚作用于当时在场的各行巨人。冻结与减速共用 1999 cs 窗口，首次冻结 399 至 599 cs，已减速时冻结 299 至 399 cs。投掷取最早解冻时刻，冻结时暂停，正常速度需 105 cs，全程减速需 210 cs。依据[实体数值](knowledge/01-entities-and-numbers.md) 第 18、328、495 行，`Plant.cpp:L4249-4255`、`Zombie.cpp:L4508-4524,6553-6575,7461-7478,8349-8372` 和《精确数据》（PVZ 中文 Wiki）第 639-642 行。
+- 巨人低于半血且存活时按条件投掷。平地离手后第 `t` cs，`x = 巨人起投位置 - 133 - 3t`，`h = 88 + vZ·t - 0.05·t(t+1)/2`，其中 `vZ = 0.5·(投距/3)·0.05`。小鬼判定盒顶边为 `int(mY - h)`，底边为顶边加 115。炮与樱桃均按爆心到矩形的最短距离判定，相切算命中。依据 `Zombie.h:L32`、`Zombie.cpp:L131,2137-2195,2252-2268,3837-3847,6063-6067,8258-8274`、`Board.cpp:L9204-9248,9713-9735`、`Plant.cpp:L4354-4359`、`Projectile.cpp:L613`。
+- `altitude_min` 和 `altitude` 表示高度下界与上界。跨波小鬼保留 `from_wave`，直到所有可能轨迹均已落地。横向和高度分别取包络，屋顶忽略飞行中坡高变化。检查器不逐帧重放啃食、碰撞和随机索敌。
+- `full` 表示覆盖整个投影区间，`partial` 表示部分可能命中，`miss` 表示未覆盖。炮、樱桃、核弹和辣椒按类型与落点分别检查。每个炸点独立提示潜在漏炸，拦截炮也可能得到提示。
+
+### 收尾分级
+
+巨人按行累积灰烬伤害，`ending.damage` 计可能命中，`guaranteed` 只计全区间命中，各自计至首次致死。跨波残血取上下界，达到可能致死后仍检查首次接触风险。第 9、19、20 波新生巨人按 M1 `analyze_combat` 的陆路 `io_level` 分级。
+
+- 可能伤害不足且 IO 为 0 时，报 P0 `ENDING_DAMAGE`。
+- 可能伤害不足且 IO 至少为 1 时，报 P1 `ENDING_NATURAL_OUTPUT`，列出 IO 和需自然输出补足的 HP。仍须核对垫材与拖延时间，静态 IO 不保证实战击杀。
+- 仅全覆盖伤害不足时，报 P1 `ENDING_PARTIAL`。
+
+## 回归计划
+
+[PE10](../examples/pe10.json) 与 [PE24](../examples/pe24.json) 从 `scripts/` 的两份纯策略提取固定分支。示例波长与补炮时刻是待检查的排程假设，实战协程会根据残怪、刷新和就绪数改变分支。
+
+- PE10 常规波按 750 cs，w10 按 800 cs，三次收尾各安排四对炮。最小发炮间隔 3750 cs，余量 +275 cs。
+- PE24 常规波按 601 cs，依次使用 PPDD、PPI 和 PPSSDD，PPI 假定可唤醒存冰。各收尾安排一对 960 cs 补炮，w20 另用一门水路炮消珊瑚。最小间隔 3606 cs，余量 +131 cs。若收尾提前至 953 cs，余量降至 +124 cs。

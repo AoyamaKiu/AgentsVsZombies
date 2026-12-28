@@ -1,0 +1,262 @@
+"""Offline unit tests for AvZ2 static script safety checks and check-script CLI."""
+
+from __future__ import annotations
+
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import MagicMock, patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from agents_vs_zombies.cli import main
+from agents_vs_zombies.runtime.script_check import (
+    check_script_file,
+    format_script_check_zh,
+    parse_clang_diagnostics,
+    run_static_checks,
+    strip_comments_and_strings,
+)
+
+
+class TestCommentAndStringStripping(unittest.TestCase):
+    def test_preserves_lines_and_masks_comments_and_strings(self):
+        src = (
+            "// AvZ:: SetTime(1, 0) pao_operator\n"
+            'const char* s = "Card(1, 2) AEnterGame()";\n'
+            "/* ice_filler\n"
+            "   plant_fixer Shovel(1, 2) */\n"
+            'const char* r = R"raw(AEnterGame(); AvZ::)raw";\n'
+            "void AScript() { ACard(APUFF_SHROOM, 1, 1); }\n"
+        )
+        stripped = strip_comments_and_strings(src)
+        self.assertEqual(src.count("\n"), stripped.count("\n"))
+        self.assertNotIn("AvZ::", stripped)
+        self.assertNotIn("SetTime", stripped)
+        self.assertNotIn("Card(1, 2)", stripped)
+        self.assertNotIn("Shovel(", stripped)
+        self.assertNotIn("AEnterGame", stripped)
+        self.assertIn("ACard(APUFF_SHROOM, 1, 1);", stripped)
+        # Ensure false positives inside comments/strings yield zero findings.
+        self.assertEqual(run_static_checks(src), [])
+
+
+class TestStaticChecks(unittest.TestCase):
+    def test_select_cards_over_10_is_p0(self):
+        src = """
+        void AScript() {
+            ASelectCards({
+                AICE_SHROOM, AM_ICE_SHROOM, ACOFFEE_BEAN, ADOOM_SHROOM,
+                ALILY_PAD, ACHERYY_BOMB, AJALAPENO, ABLOVER,
+                APUFF_SHROOM, ASUN_SHROOM, APUMPKIN
+            });
+        }
+        """
+        findings = run_static_checks(src)
+        rules = {(f.level, f.rule) for f in findings}
+        self.assertIn(("P0", "card_count_exceeded"), rules)
+
+    def test_select_cards_multiple_imitaters_is_p0(self):
+        src = """
+        void AScript() {
+            ASelectCards({
+                AICE_SHROOM, AM_ICE_SHROOM, ACOFFEE_BEAN,
+                APUFF_SHROOM, AM_PUFF_SHROOM, ALILY_PAD
+            });
+        }
+        """
+        findings = run_static_checks(src)
+        rules = {(f.level, f.rule) for f in findings}
+        self.assertIn(("P0", "multiple_imitaters"), rules)
+
+    def test_select_cards_duplicate_non_imitater_is_p1(self):
+        src = """
+        void AScript() {
+            ASelectCards({AICE_SHROOM, ACOFFEE_BEAN, AICE_SHROOM});
+        }
+        """
+        findings = run_static_checks(src)
+        rules = {(f.level, f.rule) for f in findings}
+        self.assertIn(("P1", "duplicate_card"), rules)
+
+    def test_remove_plant_single_brace_overload_trap(self):
+        bad = "void AScript() { ARemovePlant(4, 8, {ALILY_PAD}); }\n"
+        good_vec = "void AScript() { ARemovePlant(4, 8, std::vector<int>{ALILY_PAD}); }\n"
+        good_two = "void AScript() { ARemovePlant(5, 6, {APUFF_SHROOM, ASUN_SHROOM}); }\n"
+        good_int = "void AScript() { ARemovePlant(4, 8, ALILY_PAD); }\n"
+
+        bad_findings = run_static_checks(bad)
+        self.assertEqual([(f.level, f.rule) for f in bad_findings], [("P1", "remove_plant_single_brace")])
+        self.assertEqual(run_static_checks(good_vec), [])
+        self.assertEqual(run_static_checks(good_two), [])
+        self.assertEqual(run_static_checks(good_int), [])
+
+    def test_harness_decoupling_calls_are_p1(self):
+        src = """
+        void AScript() {
+            AEnterGame(1);
+            ASetReloadMode(AReloadMode::MAIN_UI);
+            ABackToMain(false);
+        }
+        """
+        findings = run_static_checks(src)
+        self.assertEqual(len(findings), 3)
+        self.assertTrue(all(f.level == "P1" and f.rule == "harness_decoupling" for f in findings))
+
+    def test_avz1_legacy_api_leaks_are_p0(self):
+        src = """
+        void Script() {
+            AvZ::SetTime(1, 0);
+            pao_operator.pao(2, 9);
+            ice_filler.coffee();
+            plant_fixer.start(APUMPKIN);
+            Card(AICE_SHROOM, 1, 1);
+            Shovel(1, 1);
+        }
+        """
+        findings = run_static_checks(src)
+        p0_rules = [f.rule for f in findings if f.level == "P0"]
+        # AvZ:: + SetTime( + pao_operator + ice_filler + plant_fixer + Card( + Shovel(
+        self.assertEqual(len(p0_rules), 7)
+        self.assertTrue(all(rule == "avz1_legacy_api" for rule in p0_rules))
+
+    def test_avz2_api_not_flagged_as_avz1(self):
+        src = """
+        void AScript() {
+            AConnect(ATime(1, 0), [] {
+                ACard(APUFF_SHROOM, 1, 1);
+                obj.Card(1, 2);
+                foo::Shovel(1, 2);
+            });
+            aIceFiller.Coffee();
+            aPlantFixer.Start(APUMPKIN, {{3, 9}}, 1200);
+        }
+        """
+        self.assertEqual(run_static_checks(src), [])
+
+    def test_pool_reject_type_advisory(self):
+        bad_doom = """
+        void f(int r, int c) {
+            if (AAsm::GetPlantRejectType(ADOOM_SHROOM, r - 1, c - 1) == AAsm::NIL) {
+                ACard(ADOOM_SHROOM, r, c);
+            }
+        }
+        """
+        bad_pool_lit = """
+        void f() {
+            if (AAsm::GetPlantRejectType(ACHERRY_BOMB, 2, 8) == AAsm::NIL) {
+                ACard(ACHERRY_BOMB, 3, 9);
+            }
+        }
+        """
+        good_with_pad = """
+        void f(int r, int c) {
+            bool hasPad = (AGetPlantPtr(r, c, ALILY_PAD) != nullptr);
+            if (hasPad && AAsm::GetPlantRejectType(ADOOM_SHROOM, r - 1, c - 1) == AAsm::NIL) {
+                ACard(ADOOM_SHROOM, r, c);
+            }
+        }
+        """
+        good_land_row = """
+        void f() {
+            if (AAsm::GetPlantRejectType(ACHERRY_BOMB, 4, 8) == AAsm::NIL) {
+                ACard(ACHERRY_BOMB, 5, 9);
+            }
+        }
+        """
+        self.assertEqual([(f.level, f.rule) for f in run_static_checks(bad_doom)], [("P1", "pool_reject_type_pad")])
+        self.assertEqual([(f.level, f.rule) for f in run_static_checks(bad_pool_lit)], [("P1", "pool_reject_type_pad")])
+        self.assertEqual(run_static_checks(good_with_pad), [])
+        self.assertEqual(run_static_checks(good_land_row), [])
+
+    def test_real_repo_scripts_have_zero_findings(self):
+        for rel in ("scripts/pe10_classic_pure.cpp", "scripts/pe24_pure.cpp"):
+            path = ROOT / rel
+            if not path.is_file():
+                continue
+            report = check_script_file(path, compile_check=False)
+            self.assertEqual(report.p0_count, 0, f"{rel}: {report.findings}")
+            self.assertEqual(report.p1_count, 0, f"{rel}: {report.findings}")
+
+
+class TestClangIntegrationAndCLI(unittest.TestCase):
+    def test_parse_clang_filters_time_queue_sign_compare(self):
+        stderr = (
+            "In file included from E:\\repo\\scripts\\test.cpp:1:\n"
+            "E:\\repo\\external\\AsmVsZombies\\inc/avz_time_queue.h:155:26: warning: "
+            "comparison of integers of different signs: 'int' and 'size_type' [-Wsign-compare]\n"
+            "E:\\repo\\external\\AsmVsZombies\\inc/avz_time_queue.h:174:26: warning: "
+            "comparison of integers of different signs: 'int' and 'size_type' [-Wsign-compare]\n"
+            "C:\\temp\\user_script.cpp:12:5: error: use of undeclared identifier 'AFoo'\n"
+            "C:\\temp\\user_script.cpp:15:9: warning: unused variable 'x' [-Wunused-variable]\n"
+            "2 warnings and 1 error generated.\n"
+        )
+        findings = parse_clang_diagnostics(
+            stderr,
+            script_label="my_script.cpp",
+            staged_path=Path(r"C:\temp\user_script.cpp"),
+            avz_inc_dir=Path(r"E:\repo\external\AsmVsZombies\inc"),
+        )
+        self.assertEqual(len(findings), 2)
+        self.assertEqual(findings[0].level, "P0")
+        self.assertEqual(findings[0].rule, "clang_error")
+        self.assertEqual(findings[0].line, 12)
+        self.assertIn("my_script.cpp", findings[0].message)
+        self.assertEqual(findings[1].level, "P2")
+        self.assertEqual(findings[1].rule, "clang_warning")
+        self.assertEqual(findings[1].line, 15)
+
+    def test_graceful_skip_when_compiler_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "ok.cpp"
+            script.write_text("#include <avz.h>\nvoid AScript() {}\n", encoding="utf-8")
+            fake_cfg = MagicMock()
+            fake_cfg.compiler = None
+            fake_cfg.avz_dir = Path(tmp) / "no_avz"
+            fake_cfg.build_dir = Path(tmp)
+            fake_cfg.llvm_mingw_dir = None
+            with patch("agents_vs_zombies.runtime.script_check.load_runtime_config", return_value=fake_cfg):
+                report = check_script_file(script, compile_check=True)
+            self.assertTrue(report.ok)
+            self.assertFalse(report.compile_checked)
+            self.assertEqual(report.p2_count, 1)
+            self.assertEqual(report.findings[0].rule, "clang_skipped")
+
+    def test_cli_exit_codes_and_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            good = Path(tmp) / "good.cpp"
+            good.write_text("void AScript() { ASelectCards({AICE_SHROOM, AM_ICE_SHROOM}); }\n", encoding="utf-8")
+            bad = Path(tmp) / "bad.cpp"
+            bad.write_text("void AScript() { ASelectCards({AM_ICE_SHROOM, AM_PUFF_SHROOM}); }\n", encoding="utf-8")
+
+            buf = StringIO()
+            with redirect_stdout(buf):
+                rc = main(["check-script", str(good), "--no-compile"])
+            self.assertEqual(rc, 0)
+            self.assertIn("通过", buf.getvalue())
+
+            buf = StringIO()
+            with redirect_stdout(buf):
+                rc = main(["check-script", str(bad), "--no-compile", "--json"])
+            self.assertEqual(rc, 1)
+            data = json.loads(buf.getvalue())
+            self.assertFalse(data["ok"])
+            self.assertEqual(data["counts"]["P0"], 1)
+
+            err_buf = StringIO()
+            with redirect_stderr(err_buf):
+                rc = main(["check-script", str(Path(tmp) / "missing.cpp"), "--no-compile"])
+            self.assertEqual(rc, 2)
+
+            text = format_script_check_zh(check_script_file(good, compile_check=False))
+            self.assertNotIn("✓", text)
+            self.assertNotIn("✗", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

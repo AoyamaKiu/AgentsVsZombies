@@ -1,0 +1,513 @@
+"""Command-line entry point for AgentsVsZombies."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import sys
+from typing import Sequence
+
+from agents_vs_zombies import __version__
+from agents_vs_zombies.analyzer import analyze_lineup, format_analysis_report
+from agents_vs_zombies.diagnostics import (
+    DiagnosticFilterConfig,
+    analyze_telemetry,
+    format_battle_report_zh,
+    format_hp_chunks_report_zh,
+)
+from agents_vs_zombies.parser import encode_lineup_code, parse_lineup, render_lineup_grid
+from agents_vs_zombies.deps import VALID_PROFILES, get_dependency_status, sync_dependencies
+from agents_vs_zombies.parser.corpus import corpus_stats, find_repo_root, verify_corpus
+from agents_vs_zombies.runtime.workspace import init_workspace, load_workspace
+from agents_vs_zombies.runtime.config import (
+    format_doctor_report,
+    load_runtime_config,
+    run_doctor,
+)
+from agents_vs_zombies.runtime.runner import (
+    SessionOptions,
+    format_session_summary,
+    parse_zombies_arg,
+    run_session,
+)
+
+
+def _ensure_utf8_stdout() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
+def _cmd_corpus_verify(args: argparse.Namespace) -> int:
+    root = Path(args.root) if args.root else None
+    report = verify_corpus(root)
+
+    print(f"[CORPUS] root: {report.root}")
+    print(
+        f"[CORPUS] manifest={report.manifest_total} "
+        f"ok_expected={report.ok_expected} verified={report.verified_count}"
+    )
+
+    if report.non_ok_pages:
+        print(f"[INFO] non-ok manifest entries: {len(report.non_ok_pages)}")
+    if report.missing_files:
+        print(f"[FAIL] missing files ({len(report.missing_files)}):")
+        for item in report.missing_files:
+            print(f"  - {item}")
+    if report.size_mismatches:
+        print(f"[FAIL] size mismatches ({len(report.size_mismatches)}):")
+        for item in report.size_mismatches:
+            print(f"  - {item}")
+    if report.hash_mismatches:
+        print(f"[FAIL] sha256 mismatches ({len(report.hash_mismatches)}):")
+        for item in report.hash_mismatches:
+            print(f"  - {item}")
+    if report.untracked_files:
+        print(f"[FAIL] untracked wiki files ({len(report.untracked_files)}):")
+        for item in report.untracked_files:
+            print(f"  - {item}")
+
+    if report.is_valid:
+        print("[PASS] raw wiki corpus integrity verified.")
+        return 0
+    return 1
+
+
+def _cmd_corpus_stats(args: argparse.Namespace) -> int:
+    root = Path(args.root) if args.root else None
+    stats = corpus_stats(root)
+    size_kb = stats["total_bytes"] / 1024.0
+
+    print(f"[CORPUS] root: {stats['root']}")
+    print(
+        f"[CORPUS] pages={stats['ok_count']} "
+        f"(manifest_total={stats['manifest_total']}, size={size_kb:.1f} KiB)"
+    )
+    for category, count in stats["categories"].items():
+        print(f"  - {category}: {count}")
+    return 0
+
+
+def _cmd_deps_status(args: argparse.Namespace) -> int:
+    root = Path(args.root) if args.root else None
+    repo_root, statuses = get_dependency_status(root)
+    print(f"[DEPS] root: {repo_root}")
+    for item in statuses:
+        state = f"present ({item['head']})" if item["present"] else "missing"
+        print(
+            f"  - {item['name']} [{item['profile']}] {state} | "
+            f"license={item['license']} | {item['url']}"
+        )
+    return 0
+
+
+def _cmd_deps_sync(args: argparse.Namespace) -> int:
+    root = Path(args.root) if args.root else None
+    results = sync_dependencies(
+        root=root,
+        profile=args.profile,
+        only=args.only,
+        update=args.update,
+        depth=args.depth,
+        dry_run=args.dry_run,
+    )
+    all_ok = True
+    for res in results:
+        tag = "OK" if res.ok else "FAIL"
+        if not res.ok:
+            all_ok = False
+        print(f"[{tag}] {res.repo.name} ({res.action}): {res.detail}")
+    return 0 if all_ok else 1
+
+
+def _cmd_lineup(args: argparse.Namespace) -> int:
+    try:
+        lineup = parse_lineup(args.lineup)
+        if args.command == "analyze":
+            report = analyze_lineup(lineup)
+            print(json.dumps(report, ensure_ascii=False) if args.json else format_analysis_report(report))
+        elif args.action == "encode":
+            print(encode_lineup_code(lineup))
+        else:
+            print(json.dumps(lineup.to_dict(), ensure_ascii=False) if args.json else render_lineup_grid(lineup))
+    except ValueError as exc:
+        print(f"Invalid lineup: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+def _cmd_check_plan(args: argparse.Namespace) -> int:
+    from agents_vs_zombies.compiler import WavePlan, check_plan, format_report, format_summary_zh
+
+    try:
+        raw = Path(args.plan).read_text(encoding="utf-8-sig")
+        report = check_plan(WavePlan.from_json(raw, args.lineup))
+    except (OSError, ValueError, OverflowError) as exc:
+        print(f"Invalid plan: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(report.to_json())
+    elif args.detail:
+        print(format_report(report))
+    else:
+        print(format_summary_zh(report))
+    return int(bool(report.errors))
+
+
+def _cmd_check_script(args: argparse.Namespace) -> int:
+    from agents_vs_zombies.runtime.script_check import (
+        check_script_file,
+        format_script_check_zh,
+    )
+
+    script_path = Path(args.script)
+    if not script_path.is_file():
+        print(f"脚本文件不存在：{script_path}", file=sys.stderr)
+        return 2
+    try:
+        report = check_script_file(
+            script_path,
+            compile_check=not args.no_compile,
+            root=Path(args.root) if args.root else None,
+            config_path=Path(args.config) if args.config else None,
+            compiler_override=Path(args.compiler) if args.compiler else None,
+        )
+    except OSError as exc:
+        print(f"读取脚本失败：{exc}", file=sys.stderr)
+        return 2
+
+    if args.json:
+        print(report.to_json())
+    else:
+        print(format_script_check_zh(report))
+    return 0 if report.ok else 1
+
+
+def _cmd_doctor(args: argparse.Namespace) -> int:
+    root = Path(args.root) if args.root else None
+    config = load_runtime_config(
+        root=root,
+        config_path=Path(args.config) if args.config else None,
+        compiler_override=Path(args.compiler) if args.compiler else None,
+    )
+    report = run_doctor(config)
+    if args.json:
+        print(json.dumps(report.to_dict(), ensure_ascii=False))
+    else:
+        print(format_doctor_report(report))
+    return 0 if report.ok else 1
+
+
+def _cmd_init_workspace(args: argparse.Namespace) -> int:
+    try:
+        root = Path(args.root) if args.root else find_repo_root()
+        directory = init_workspace(root, args.name, args.lineup, args.rounds, args.speed)
+    except (OSError, ValueError) as exc:
+        print(f"[FAIL] {exc}", file=sys.stderr)
+        return 2
+    print(directory)
+    return 0
+
+
+def _cmd_diagnose(args: argparse.Namespace) -> int:
+    try:
+        config = None
+        if args.no_filter:
+            config = DiagnosticFilterConfig(enabled=False)
+        elif args.filter_config is not None:
+            source = args.filter_config
+            if not source.lstrip().startswith("{"):
+                source = Path(source).read_text(encoding="utf-8-sig")
+            config = DiagnosticFilterConfig.from_dict(json.loads(source))
+        report = analyze_telemetry(args.telemetry, args.lineup, filter_config=config)
+        if args.json:
+            text = report.to_json()
+        elif args.chunks:
+            text = format_hp_chunks_report_zh(report)
+        else:
+            text = format_battle_report_zh(report)
+        if args.output:
+            path = Path(args.output)
+            if path.resolve() == Path(args.telemetry).resolve():
+                raise ValueError("Output would overwrite telemetry")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text + "\n", encoding="utf-8")
+        else:
+            print(text)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"[FAIL] {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    root = Path(args.root) if args.root else None
+    config = load_runtime_config(
+        root=root,
+        config_path=Path(args.config) if args.config else None,
+    )
+    try:
+        workspace = load_workspace(args.workspace) if args.workspace else None
+        if not workspace and not (args.script and args.lineup):
+            raise ValueError("run requires --workspace or both --script and --lineup")
+        rules = {}
+        if args.sampling_rules:
+            rules = json.loads(Path(args.sampling_rules).read_text(encoding="utf-8-sig"))
+            if not isinstance(rules, dict):
+                raise ValueError("--sampling-rules requires a JSON object")
+        if args.capture_incidents:
+            rules["capture_incidents"] = True
+        if args.max_incidents is not None:
+            rules["max_incidents"] = args.max_incidents
+        zombies = parse_zombies_arg(args.zombies)
+        options = SessionOptions(
+            script_path=Path(args.script) if args.script else workspace.script_path,
+            lineup_input=args.lineup or workspace.lineup_code,
+            rounds=args.rounds if args.rounds is not None else (workspace.rounds if workspace else 3),
+            speed=args.speed if args.speed is not None else (workspace.speed if workspace else 5.0),
+            sampling_rules=rules,
+            capture_avz_logger=not args.no_avz_logger,
+            workspace_dir=workspace.path if workspace else None,
+            unlimited_sun=args.unlimited_sun,
+            auto_collect=not args.no_auto_collect,
+            background_running=not args.no_background,
+            reset_lineup_each_round=args.reset_lineup_each_round,
+            reset_cobs_each_round=not args.no_reset_cobs_each_round,
+            zombie_mode=args.zombie_mode,
+            zombies=zombies,
+            timeout_sec=args.timeout,
+            idle_timeout_sec=args.idle_timeout,
+            force_rebuild_base=args.rebuild_base,
+            stage_save=not args.no_stage_save,
+            launch_if_needed=not args.no_launch,
+            dry_run=args.dry_run,
+        )
+        summary = run_session(config, options)
+    except Exception as exc:
+        print(f"[FAIL] {exc}", file=sys.stderr)
+        return 1
+
+    print(format_session_summary(summary))
+    if summary.interrupted:
+        return 130
+    if args.dry_run:
+        return 0
+    return 0 if summary.ok else 1
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="agents-vs-zombies",
+        description="AgentsVsZombies CLI: offline verification, analysis, script check, and build tools.",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"agents-vs-zombies {__version__}",
+    )
+
+    subparsers = parser.add_subparsers(dest="command")
+
+    init = subparsers.add_parser("init-workspace", help="Create a local strategy workspace.")
+    init.add_argument("name")
+    init.add_argument("--lineup", required=True, metavar="CODE")
+    init.add_argument("--rounds", type=int, default=3)
+    init.add_argument("--speed", type=float, default=3.0)
+    init.add_argument("--root", help="Repository root override.")
+    init.set_defaults(handler=_cmd_init_workspace)
+
+    diagnose = subparsers.add_parser("diagnose", help="Analyze telemetry offline.")
+    diagnose.add_argument("telemetry", metavar="telemetry.jsonl")
+    diagnose.add_argument("--lineup", metavar="CODE")
+    filters = diagnose.add_mutually_exclusive_group()
+    filters.add_argument("--no-filter", action="store_true", help="Show all live zombies.")
+    filters.add_argument("--filter-config", metavar="JSON", help="Diagnostic JSON object or file path.")
+    diagnose.add_argument("--output", metavar="PATH")
+    diagnose.add_argument("--chunks", "--detail", dest="chunks", action="store_true",
+                          help="Include full per-checkpoint HpChunk tables.")
+    diagnose.add_argument("--json", action="store_true")
+    diagnose.set_defaults(handler=_cmd_diagnose)
+
+    check = subparsers.add_parser("check-plan", help="Verify an offline JSON wave plan.")
+    check.add_argument("plan", metavar="plan.json")
+    check.add_argument("--lineup", metavar="CODE", help="Override the plan lineup.")
+    check.add_argument("--detail", action="store_true", help="Emit full wave-by-wave coordinate report.")
+    check.add_argument("--json", action="store_true", help="Emit JSON.")
+    check.set_defaults(handler=_cmd_check_plan)
+
+    check_script = subparsers.add_parser(
+        "check-script",
+        help="Run static AvZ2 safety checks and optional 32-bit Clang syntax check.",
+    )
+    check_script.add_argument("script", metavar="script.cpp")
+    check_script.add_argument(
+        "--no-compile",
+        action="store_true",
+        help="Skip optional 32-bit Clang syntax check.",
+    )
+    check_script.add_argument("--json", action="store_true", help="Emit JSON.")
+    check_script.add_argument("--root", default=None, help="Repository root override.")
+    check_script.add_argument("--config", default=None, help="Path to local.toml override.")
+    check_script.add_argument("--compiler", default=None, help="Compiler executable override.")
+    check_script.set_defaults(handler=_cmd_check_script)
+
+    lineup = subparsers.add_parser("lineup", help="Convert PvZ Toolkit lineups.")
+    actions = lineup.add_subparsers(dest="action", required=True)
+    decode = actions.add_parser("decode", help="Print the lineup grid.")
+    encode = actions.add_parser("encode", help="Normalize to a compact code.")
+    analyze = subparsers.add_parser("analyze", help="Audit static coverage and single-target damage.")
+    for command in (decode, encode, analyze):
+        command.add_argument("lineup", metavar="CODE_OR_STRING")
+        command.set_defaults(handler=_cmd_lineup)
+    for command in (decode, analyze):
+        command.add_argument("--json", action="store_true", help="Emit JSON.")
+
+    corpus_parser = subparsers.add_parser(
+        "corpus",
+        help="Verify and inspect raw wiki corpus files.",
+    )
+    corpus_sub = corpus_parser.add_subparsers(dest="corpus_command")
+
+    verify_p = corpus_sub.add_parser("verify", help="Verify SHA-256 and file parity.")
+    verify_p.add_argument("--root", default=None, help="Repository root override.")
+    verify_p.set_defaults(handler=_cmd_corpus_verify)
+
+    stats_p = corpus_sub.add_parser("stats", help="Show raw wiki corpus counts by category.")
+    stats_p.add_argument("--root", default=None, help="Repository root override.")
+    stats_p.set_defaults(handler=_cmd_corpus_stats)
+
+    deps_parser = subparsers.add_parser(
+        "deps",
+        help="Inspect and sync external upstream C++ repositories into gitignored external/.",
+    )
+    deps_sub = deps_parser.add_subparsers(dest="deps_command")
+
+    deps_status_p = deps_sub.add_parser("status", help="Show external repository status.")
+    deps_status_p.add_argument("--root", default=None, help="Repository root override.")
+    deps_status_p.set_defaults(handler=_cmd_deps_status)
+
+    deps_sync_p = deps_sub.add_parser("sync", help="Shallow-clone external repositories.")
+    deps_sync_p.add_argument(
+        "--profile",
+        choices=VALID_PROFILES,
+        default="runtime",
+        help="Which repository group to sync when --only is not given (default: runtime).",
+    )
+    deps_sync_p.add_argument(
+        "--only",
+        nargs="+",
+        default=None,
+        help="Sync only specific repository names from external/manifest.json.",
+    )
+    deps_sync_p.add_argument(
+        "--update",
+        action="store_true",
+        help="Run git pull --ff-only for repositories already cloned.",
+    )
+    deps_sync_p.add_argument(
+        "--depth",
+        type=int,
+        default=1,
+        help="Git clone depth (0 for full clone, default: 1).",
+    )
+    deps_sync_p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print planned git commands without executing them.",
+    )
+    deps_sync_p.add_argument("--root", default=None, help="Repository root override.")
+    deps_sync_p.set_defaults(handler=_cmd_deps_sync)
+
+    doctor_p = subparsers.add_parser(
+        "doctor",
+        help="Check 32-bit compiler, game launcher, userdata path, sources, and saves.",
+    )
+    doctor_p.add_argument("--root", default=None, help="Repository root override.")
+    doctor_p.add_argument("--config", default=None, help="Path to local.toml override.")
+    doctor_p.add_argument("--compiler", default=None, help="Compiler executable override.")
+    doctor_p.add_argument("--json", action="store_true", help="Emit JSON.")
+    doctor_p.set_defaults(handler=_cmd_doctor)
+
+    run_p = subparsers.add_parser(
+        "run",
+        help="Build a pure AvZ2 script with the decoupled harness and run it in PvZ.",
+    )
+    run_p.add_argument("--workspace", metavar="PATH", help="Use workspace defaults and archive this run.")
+    run_p.add_argument("--capture-incidents", action="store_true")
+    run_p.add_argument("--max-incidents", type=int, metavar="N")
+    run_p.add_argument("--sampling-rules", metavar="JSON_PATH")
+    run_p.add_argument("--no-avz-logger", action="store_true")
+    run_p.add_argument("--script", help="Path to pure AvZ2 C++ strategy script.")
+    run_p.add_argument(
+        "--lineup",
+        help="RFC 1437 lineup code, legacy lineup string, or preset name.",
+    )
+    run_p.add_argument("--rounds", type=int, help="Override round count (standalone default: 3).")
+    run_p.add_argument("--speed", type=float, help="Override speed (standalone default: 5.0).")
+    run_p.add_argument("--unlimited-sun", action="store_true", help="Keep sun topped up to 8000.")
+    run_p.add_argument("--no-auto-collect", action="store_true", help="Disable harness auto-collect.")
+    run_p.add_argument(
+        "--no-background",
+        action="store_true",
+        help="Disable background-running patch (allow PvZ to pause when unfocused).",
+    )
+    run_p.add_argument(
+        "--reset-lineup-each-round",
+        action="store_true",
+        help="Re-place the full lineup at the start of every round.",
+    )
+    run_p.add_argument(
+        "--no-reset-cobs-each-round",
+        action="store_true",
+        help="Do not reset Cob Cannon ready state on subsequent rounds.",
+    )
+    run_p.add_argument(
+        "--zombie-mode",
+        choices=("average", "internal"),
+        default="average",
+        help="Spawn distribution mode when --zombies is set (default: average).",
+    )
+    run_p.add_argument(
+        "--zombies",
+        default=None,
+        help="Optional comma/space-separated zombie type IDs (0..32).",
+    )
+    run_p.add_argument(
+        "--timeout",
+        type=float,
+        default=None,
+        help="Total telemetry wait in seconds (automatic by rounds and speed, 0 disables).",
+    )
+    run_p.add_argument(
+        "--idle-timeout", type=float, default=None,
+        help="Maximum silence between telemetry events in seconds (automatic by speed, 0 disables).",
+    )
+    run_p.add_argument("--rebuild-base", action="store_true", help="Force rebuild of libavz.a/libagent_harness.a/injector.exe.")
+    run_p.add_argument("--no-stage-save", action="store_true", help="Skip staging the empty high-flag save.")
+    run_p.add_argument("--no-launch", action="store_true", help="Do not launch PvZ if not already running.")
+    run_p.add_argument("--dry-run", action="store_true", help="Generate run_config.json without building or launching.")
+    run_p.add_argument("--root", default=None, help="Repository root override.")
+    run_p.add_argument("--config", default=None, help="Path to local.toml override.")
+    run_p.set_defaults(handler=_cmd_run)
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    _ensure_utf8_stdout()
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    handler = getattr(args, "handler", None)
+    if handler is None:
+        parser.print_help()
+        return 0
+    return int(handler(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

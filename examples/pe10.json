@@ -1,0 +1,28 @@
+{
+  "lineup": "LI43NMQIf+0BJn+XFVJsVKYzdt9sSCAUtBC4dszuTGQYUlTsWEF5Vg==",
+  "scene": "PE",
+  "game_speed": 3,
+  "wavelength": 750,
+  "waves": [
+    {"waves": "1-8,11-18", "ops": [
+      {"op": "cob", "t": 550, "rows": [2, 5], "col": 8.2}
+    ]},
+    {"waves": "9,19", "wavelength": 3000, "ops": [
+      {"op": "cob", "t": 550, "rows": [2, 5], "col": 8.2},
+      {"op": "ending_cleanup", "t": 1300, "rows": [2, 5], "col": 8.2},
+      {"op": "ending_cleanup", "t": 2050, "rows": [2, 5], "col": 8.2},
+      {"op": "ending_cleanup", "t": 2800, "rows": [2, 5], "col": 8.2}
+    ]},
+    {"waves": 10, "wavelength": 800, "ops": [
+      {"op": "cob", "t": 600, "rows": [2, 5], "col": 8.8},
+      {"op": "cherry", "t": 600, "row": 5, "col": 9}
+    ]},
+    {"waves": 20, "wavelength": 3050, "ops": [
+      {"op": "coral_clear", "t": 100, "row": 3, "col": 8},
+      {"op": "cob", "t": 600, "rows": [2, 5], "col": 8.25},
+      {"op": "ending_cleanup", "t": 1300, "rows": [2, 5], "col": 8.2},
+      {"op": "ending_cleanup", "t": 2050, "rows": [2, 5], "col": 8.2},
+      {"op": "ending_cleanup", "t": 2800, "rows": [2, 5], "col": 8.2}
+    ]}
+  ]
+}

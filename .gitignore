@@ -1,0 +1,58 @@
+# 私有开发文档（决策记录、实现草稿、会话交接、实验日志，永不入开源库）
+dev_notes/
+
+# 原始 Wiki 语料（仅本地抓取与校验用，不随开源仓库分发，由 manifest 之外的工具本地生成）
+corpus/wiki/
+
+# 外部 C++ 上游仓库（避免重分发，由 external/manifest.json 与 `avz-agent deps sync` 引导拉取）
+external/*
+!external/manifest.json
+!external/README.md
+
+# 本地配置与环境覆盖
+config/local*.json
+config/local*.toml
+!config/local.example.toml
+.env
+.env.*
+
+# Python 构建与缓存
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+
+# C++ / AvZ 临时构建产物与运行时二进制（由外部工具链生成，不入库）
+cpp/build/
+*.dll
+*.exe
+*.o
+*.obj
+*.a
+*.lib
+*.pdb
+
+# 游戏运行日志、存档备份与临时工作区
+runs/
+workspaces/*/
+!workspaces/README.md
+logs/
+*.bak
+.tmp/
+tmp/
+
+# IDE 与操作系统杂项
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

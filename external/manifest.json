@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "description": "External upstream C++ repositories fetched locally into external/ (gitignored, never redistributed).",
+  "repositories": [
+    {
+      "name": "AsmVsZombies",
+      "url": "https://github.com/vector-wlc/AsmVsZombies.git",
+      "profile": "runtime",
+      "license": "GPL-3.0",
+      "redistribute": false,
+      "purpose": "Required PvZ frame-level scripting, memory reading, and code-injection runtime (AvZ2)."
+    },
+    {
+      "name": "pvztoolkit",
+      "url": "https://github.com/lmintlcx/pvztoolkit.git",
+      "profile": "runtime",
+      "license": "GPL-3.0",
+      "redistribute": false,
+      "purpose": "Reference and components for PvZ lineup code encoding/decoding, lineup presets, and in-game placement."
+    },
+    {
+      "name": "AvZScript",
+      "url": "https://github.com/qrmd0/AvZScript.git",
+      "profile": "reference",
+      "license": "All Rights Reserved (no explicit LICENSE)",
+      "redistribute": false,
+      "purpose": "Community AvZ script collection for studying survival endless solution patterns (local reference only)."
+    },
+    {
+      "name": "PlantsVsZombies-decompilation",
+      "url": "https://github.com/ruslan831/PlantsVsZombies-decompilation.git",
+      "profile": "reference",
+      "license": "Unverified (upstream ships an unfilled MIT template over decompiled PopCap/EA code)",
+      "redistribute": false,
+      "purpose": "PvZ decompilation source for verifying exact game mechanics, constants, and formulas (local reference only)."
+    }
+  ]
+}

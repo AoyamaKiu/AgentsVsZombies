@@ -1,0 +1,19 @@
+# Copy this file to config/local.toml (gitignored) and fill in your local paths.
+# Environment variables override these values:
+#   AGENT_PVZ_GAME_DIR
+#   AGENT_PVZ_LLVM_MINGW_DIR
+#   AGENT_PVZ_USERDATA_DIR
+#   AGENT_PVZ_BUILD_DIR
+#   AGENT_PVZ_COMPILER
+
+[paths]
+# Must point to a PvZ 1.0.0.1051 EN directory outside the workspace and free of spaces.
+game_dir = "C:/path/to/Plants_Vs_Zombies_V1.0.0.1051_EN"
+
+# Must point to an llvm-mingw root containing bin/i686-w64-mingw32-clang++.exe.
+# Note: 64-bit-only GCC builds (such as --disable-multilib mingw64 g++) cannot compile 32-bit AvZ2 DLLs.
+llvm_mingw_dir = "C:/path/to/llvm-mingw"
+
+# Optional overrides (usually auto-detected):
+# userdata_dir = "C:/ProgramData/PopCap Games/PlantsVsZombies/userdata"
+# build_dir = "C:/Temp/agent_pvz_build"

@@ -1,0 +1,186 @@
+"""Plain text and structured output for the offline checker."""
+from dataclasses import dataclass, field
+import json
+
+
+@dataclass
+class PlanReport:
+    scene: str
+    cob_count: int
+    duration_cs: int
+    repeat: bool
+    winter_rows: list[int]
+    sun_start: int | None
+    sun_spent: int = 0
+    cob_reuse_margin: int | None = None
+    errors: list[dict] = field(default_factory=list)
+    warnings: list[dict] = field(default_factory=list)
+    advisories: list[dict] = field(default_factory=list)
+    waves: list[dict] = field(default_factory=list)
+    cob_timeline: list[dict] = field(default_factory=list)
+    card_ledger: list[dict] = field(default_factory=list)
+    transition_cs: int = 0
+
+    @property
+    def sun_balance(self):
+        return None if self.sun_start is None else self.sun_start - self.sun_spent
+
+    def to_dict(self):
+        return dict(vars(self), sun_balance=self.sun_balance)
+
+    def to_json(self):
+        return json.dumps(self.to_dict(), ensure_ascii=False, allow_nan=False)
+
+    def alert(self, level, code, message, wave=None, t=None, **details):
+        bucket = (self.errors, self.warnings, self.advisories)[level]
+        bucket.append(dict(code=code, wave=wave, t=t, message=message, **details))
+
+
+def format_report(report: PlanReport):
+    margin = report.cob_reuse_margin
+    balance = "unspecified" if report.sun_balance is None else report.sun_balance
+    lines = [f"{report.scene} | {report.duration_cs} cs | repeat={report.repeat} | "
+             f"P0={len(report.errors)} P1={len(report.warnings)} P2={len(report.advisories)}",
+             f"Cobs={report.cob_count} margin=" + ("n/a" if margin is None else f"{margin:+d} cs"),
+             f"Sun spent={report.sun_spent} balance={balance} | Winter rows={report.winter_rows}"]
+    for level, issues in enumerate((report.errors, report.warnings, report.advisories)):
+        # Collapse identical checks across a cycle for interactive reading.
+        # JSON keeps the complete chronological list of individual alerts.
+        grouped = {}
+        for issue in issues:
+            key = issue["code"], issue["t"], issue["message"]
+            grouped.setdefault(key, []).append(issue["wave"])
+        for (code, t, message), waves in grouped.items():
+            where = " w" + ",".join(map(str, waves)) if waves[0] else ""
+            if t is not None:
+                where += f" +{t}cs"
+            lines.append(f"P{level}{where} {code}  {message}")
+    lines.append("Resources (absolute cs)")
+    for shot in report.cob_timeline:
+        lines.append(f"  w{shot['wave']} {shot['cob']} -> {shot['target']} fire={shot['fire_cs']} "
+                     f"ready={shot['ready_cs']} margin={shot['margin_cs']}")
+    for use in report.card_ledger:
+        lines.append(f"  w{use['wave']} {use['card']} use={use['use_cs']} ready={use['ready_cs']} "
+                     f"margin={use['margin_cs']} cost={use['cost']}" +
+                     (f" balance={use['balance']}" if use["balance"] is not None else ""))
+    lines.append("Free movement by row (mX px / column), conditional on survival")
+    for wave in report.waves:
+        lines.append(f"w{wave['wave']} start={wave['start_cs']} length={wave['wavelength']} cs")
+        for snap in wave["snapshots"]:
+            lines.append(f"  +{snap['t']} {' '.join(snap['events'])}")
+            for row, enemies in snap["rows"].items():
+                entries = [f"{name} {p['x'][0]}..{p['x'][1]}/{p['col'][0]}..{p['col'][1]}"
+                           for name, p in enemies.items()]
+                if entries:
+                    lines.append(f"    r{row} " + "  ".join(entries))
+            for carry in snap["carry"]:
+                lines.append(f"    w{carry['from_wave']} r{carry['row']} {carry['name']} "
+                             f"x={carry['x']} HP={carry['hp']}..{carry['max_hp']}")
+        for result in wave["ending"]:
+            lines.append(f"  r{result['row']} {result['name']} damage={result['damage']} "
+                             f"full={result['guaranteed']} required={result['required']} HP")
+    return "\n".join(lines)
+
+
+_CODE_LABELS_ZH = {
+    "NO_COB": "阵型缺少玉米炮",
+    "COB_CD": "炮循环冷却不足（< 3475 cs）",
+    "CARD_CD": "卡片冷却无法闭合",
+    "ENDING_DAMAGE": "收尾总伤害不足（可能留残血巨人）",
+    "ENDING_NATURAL_OUTPUT": "收尾依赖自然输出",
+    "ENDING_PARTIAL": "收尾仅部分区间命中（高危漏杀）",
+    "PHASE_DANCER_RISING": "伴舞破土期判定盒裁剪（易漏炸）",
+    "FLAG_SHIFT": "旗帜波右移 +40 px 漏炸风险",
+    "BLAST_COVERAGE": "炸点区间部分覆盖或漏覆",
+    "SMASH_LINE": "跨波残血巨人触及砸炮/垫材线",
+    "POLE_VAULT": "撑杆跳越垫材落点压进炮位",
+    "FRONT_BACKUP": "舞王前伴舞生在被动垫材左侧",
+    "DIGGER_CLEANUP": "收尾误将后场忧郁可清的矿工计入目标",
+    "PAID_SHOVEL": "无谓铲除已付费高血量防线植物",
+    "GAME_SPEED": "运行倍速过高（> 5x 易发帧异常）",
+    "STORED_ICE": "依赖存冰（需核对补冰站位与阳光）",
+    "ICE_STOCK_IDLE": "开局存冰位已满，前三波双冰卡闲置",
+    "STORED_ICE_DEFICIT": "存冰补给不足",
+    "SUN": "阳光预算不足（未计自然产阳）",
+    "COB_SWAP": "无巨人轮次可趁装填期原地换受损炮（945 cs）",
+}
+
+
+def _compress_waves(waves: list[int | None]) -> str:
+    nums = sorted({w for w in waves if isinstance(w, int)})
+    if not nums:
+        return "全局"
+    ranges: list[str] = []
+    start = prev = nums[0]
+    for n in nums[1:]:
+        if n == prev + 1:
+            prev = n
+        else:
+            ranges.append(f"w{start}" if start == prev else f"w{start}-{prev}")
+            start = prev = n
+    ranges.append(f"w{start}" if start == prev else f"w{start}-{prev}")
+    return ", ".join(ranges)
+
+
+def format_summary_zh(report: PlanReport) -> str:
+    """Human-readable concise Chinese summary for terminal logs."""
+    verdict = "通过（无 P0 硬伤）" if not report.errors else f"未通过（存在 {len(report.errors)} 项 P0 硬伤）"
+    margin = "未触发复用" if report.cob_reuse_margin is None else f"{report.cob_reuse_margin:+d} cs"
+    balance = "未设初始阳光" if report.sun_balance is None else f"余 {report.sun_balance}"
+    winter = "无" if not report.winter_rows else "、".join(f"{r}路" for r in report.winter_rows)
+
+    lines = [
+        f"=== 棋盘推演中文总结 [{verdict}] ===",
+        f"概况: 场地={report.scene} | 总时长={report.duration_cs} cs | 跨轮闭合={'是' if report.repeat else '否'} | "
+        f"P0={len(report.errors)} P1={len(report.warnings)} P2={len(report.advisories)}",
+        f"资源: 玉米炮={report.cob_count} 门（复用余量 {margin}） | 阳光支出={report.sun_spent}（{balance}） | 冰瓜减速行={winter}",
+    ]
+
+    # P0: list every distinct hard error clearly
+    lines.append("")
+    lines.append(f"[P0 硬伤（必须修复，共 {len(report.errors)} 条）]")
+    if not report.errors:
+        lines.append("  无")
+    else:
+        grouped_p0: dict[tuple[str, str], list[int | None]] = {}
+        for issue in report.errors:
+            grouped_p0.setdefault((issue["code"], issue["message"]), []).append(issue["wave"])
+        for (code, msg), ws in grouped_p0.items():
+            label = _CODE_LABELS_ZH.get(code, code)
+            lines.append(f"  - {label} [{_compress_waves(ws)}]: {msg}")
+
+    # P1: aggregate by alert code so logs stay compact and scannable
+    lines.append("")
+    lines.append(f"[P1 风险提醒（共 {len(report.warnings)} 条，按类别汇总）]")
+    if not report.warnings:
+        lines.append("  无")
+    else:
+        by_code: dict[str, list[dict]] = {}
+        for issue in report.warnings:
+            by_code.setdefault(issue["code"], []).append(issue)
+        for code, items in by_code.items():
+            label = _CODE_LABELS_ZH.get(code, code)
+            where = _compress_waves([i["wave"] for i in items])
+            sample = items[0]["message"]
+            if len(sample) > 90:
+                sample = sample[:87] + "..."
+            lines.append(f"  - {label}（{len(items)} 处，涉及 {where}）")
+            lines.append(f"    示例: {sample}")
+
+    # P2: advisories
+    lines.append("")
+    lines.append(f"[P2 运行与资源建议（共 {len(report.advisories)} 条）]")
+    if not report.advisories:
+        lines.append("  无")
+    else:
+        by_code_p2: dict[str, list[dict]] = {}
+        for issue in report.advisories:
+            by_code_p2.setdefault(issue["code"], []).append(issue)
+        for code, items in by_code_p2.items():
+            label = _CODE_LABELS_ZH.get(code, code)
+            where = _compress_waves([i["wave"] for i in items])
+            lines.append(f"  - {label}（{where}）")
+
+    lines.append("")
+    lines.append("提示: 追加 --detail 查看完整逐波坐标与时间轴；追加 --json 输出机器可读 JSON。")
+    return "\n".join(lines)

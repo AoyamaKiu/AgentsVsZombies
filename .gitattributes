@@ -1,0 +1,2 @@
+# Per-path newline rules were dropped with the raw archive extraction;
+# tracked text files now rely on the repository-wide defaults only.

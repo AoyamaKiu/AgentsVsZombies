@@ -1,0 +1,306 @@
+"""Chinese Markdown and JSON views of a battle."""
+
+from dataclasses import asdict, dataclass
+import json
+
+from .hp_chunk import chunk_order, main_chunk, zombie_name
+
+
+@dataclass
+class BattleReport:
+    session: dict
+    rounds: list[dict]
+    warnings: list[str]
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    def to_json(self) -> str:
+        return json.dumps(self.to_dict(), ensure_ascii=False)
+
+
+_RESULTS = {"win": "胜利", "loss": "战败", "aborted": "中止", "timeout": "超时"}
+_CAUSES = {"bungee": "蹦极抓取", "crushed": "压扁", "eating": "啃食", "hammer": "砸击",
+           "drive_over": "碾压", "unknown": "原因不明"}
+_CONFIDENCE = {"high": "高", "low": "低", "unknown": "未知"}
+
+
+_LAYERS = {"core": "核心", "support": "支撑", "armor": "护甲"}
+
+
+def format_wave_label(wave, scene=None, total_waves=20):
+    # https://github.com/ruslan831/PlantsVsZombies-decompilation/blob/325b2229a7225d73870bb69322eefcda3a45bf8d/Lawn/Board.cpp#L4826-L5000
+    # Final ambush spawns use the incremented mCurrentWave. Keep the one-based ID for grouping.
+    if type(wave) is not int or wave == 0 or wave > total_waves + 1:
+        return "w?"
+    if wave == total_waves + 1:
+        source = {"PE": "珊瑚", "FE": "珊瑚", "NE": "墓碑", "RE": "空降", "ME": "空降"}
+        return f"w{total_waves}({source.get(scene, '伏击')})"
+    return f"w{wave}"
+
+
+def _anomaly(e, scene):
+    kind = e["kind"]
+    if kind in ("avz_error", "avz_warn"):
+        label = "错误" if kind == "avz_error" else "警告"
+        return f"AvZ {label}（{kind}）{' '.join(e['message'].splitlines())}"
+    if kind not in ("plant_lost", "plant_damaged"):
+        return kind
+    action = "损失" if kind == "plant_lost" else f"受损 {e.get('damage', '?')} HP"
+    layer = _LAYERS.get(e.get("layer"), "植物")
+    attacker = e.get("attacker_type")
+    source = "未知" if attacker is None else f"{zombie_name(attacker)}（出生波 {format_wave_label(e.get('attacker_wave'), scene)}）"
+    cause = _CAUSES.get(e.get("cause"), "原因不明")
+    confidence = _CONFIDENCE.get(e.get("confidence"), "未知")
+    return (f"{e['row']}-{e['col']} {layer}{action}（{kind}），{cause}，"
+            f"攻击者 {source}，置信度{confidence}")
+
+
+def _outliers(sample, seen, scene, delta=None):
+    if not sample:
+        return
+    for c in sample["outliers"]:
+        key = frozenset(c.zombie_ids)
+        if key in seen:
+            continue
+        seen.add(key)
+        main = main_chunk(sample["chunks"], c)
+        change = ""
+        if delta and all(i in delta["by_id"] for i in c.zombie_ids):
+            loss = sum(delta["by_id"][i] for i in c.zombie_ids)
+            change = f"，该块净减 {loss} HP"
+        yield (f"疑似漏炸，第 {c.row} 路 {c.zombie_name}（出生波 {format_wave_label(c.from_wave, scene)}），"
+               f"主群 ×{main.count} 均血 {main.hp_mean:.0f}，离群 ×{c.count} 均血 {c.hp_mean:.0f}"
+               f"（x={c.x_left:g} 至 {c.x_right:g}）{change}")
+
+
+def _details(r, scene):
+    seen = set()
+    repeated = {}
+    for e in r["timeline"]:
+        when = f"w{e.get('wave', '?')} / {e['clock']} cs"
+        kind = e["event"]
+        if kind == "anomaly":
+            detail = _anomaly(e, scene)
+            if e["kind"] in ("plant_damaged", "avz_warn", "avz_error"):
+                repeated[detail] = repeated.get(detail, 0) + 1
+                if repeated[detail] > 1:
+                    continue
+            yield f"{when} {detail}"
+        elif kind == "harness_error":
+            yield f"脚手架错误 {e['message']}"
+        elif kind == "wave_refresh" and e["abnormal"]:
+            mode = "超时刷新" if e["trigger_mode"] == "timeout" else "长波"
+            yield (f"w{e['previous_wave']} → w{e['wave']} {mode}，波长 {e['actual_len_cs']} cs，"
+                   f"阳光 {e.get('sun', '?')}，存冰 {len(e.get('stored_ice_cells', []))} 格")
+        elif kind == "incident_capture":
+            evidence = e.get("image_path", e.get("bmp_path")) if e["ok"] else "失败，" + e["error"]
+            yield f"{when} 事故截图 {evidence}"
+        elif kind == "extra_probe" and e.get("sample"):
+            count = e["sample"]["raw_count"]
+            yield f"{when} 探针 {e.get('label', '')}，存活 {count} 只"
+    duplicates = sum(n - 1 for n in repeated.values())
+    if duplicates:
+        yield f"另有 {duplicates} 条重复受损或日志记录，详见 JSON。"
+    impacts = [s for s in r["snapshots"] if s["op_ids"]]
+    if impacts:
+        missing = sum(s["delta"] is None for s in impacts)
+        yield f"生效快照 {len(impacts)} 组，前后帧缺失 {missing} 组"
+    for s in impacts:
+        for detail in _outliers(s["post"], seen, scene, s["delta"]):
+            loss = f"，原群净减 {s['delta']['hp_loss']} HP" if s["delta"] else ""
+            yield f"{s['clock']} cs 操作 {s['op_ids']} {detail}{loss}"
+    for e in r["timeline"]:
+        for detail in _outliers(e.get("sample"), seen, scene):
+            yield f"{e['clock']} cs {detail}"
+    for op in r["compound_ops"]:
+        net = f"原群净减 {op['delta']['hp_loss']} HP" if op["delta"] else "缺帧"
+        yield f"复合操作 {op['label']}（{op['pre_clock']} 至 {op['post_clock']} cs）{net}"
+    for balloon in r.get("low_altitude_balloons", []):
+        yield (f"低空气球，第 {balloon['row']} 路，最近 x={balloon['x']:g} px"
+               f"（{balloon['clock']} cs，ID {balloon['id']}）")
+    for row, item in sorted(r["min_clearance"].items(), key=lambda pair: pair[1]["gap"])[:3]:
+        yield f"第 {row} 路最小前线净距 {item['gap']:g} px（{item['clock']} cs）"
+
+
+def format_battle_report_zh(report: BattleReport) -> str:
+    s = report.session
+    result = _RESULTS.get(s["result"], s["result"])
+    sun = "未知" if s["sun_delta"] is None else f"{s['sun_delta']:+d}"
+    lines = ["# 战斗报告", "",
+             f"会话{result}，共 {s['total_waves']} 波，新增 {s.get('total_flags', '?')} 旗，阳光变化 {sun}，"
+             f"核心损失 {s['core_losses']} 株。"]
+    lines.extend(f"- {warning}" for warning in report.warnings)
+    for r in report.rounds:
+        result = _RESULTS.get(r["result"], r["result"])
+        title = f"第 {r['round_index']} 轮（{result}）" if r["round_index"] else "会话日志"
+        lines.extend(["", f"## {title}", ""])
+        if r["round_index"]:
+            sun = "未知" if r["sun_delta"] is None else f"{r['sun_delta']:+d}"
+            before = r["flags_before"] if r["flags_before"] is not None else "?"
+            after = r["flags_after"] if r["flags_after"] is not None else "?"
+            lines.append(f"{r['waves']} 波，旗数 {before} → {after}，阳光变化 {sun}，"
+                         f"核心损失 {r['core_losses']} 株。")
+        lines.extend(f"- {line}" for line in _details(r, s.get("scene_name")))
+    return "\n".join(lines)
+
+
+_REASONS = {"default_blacklist": "默认黑名单", "extra_blacklist": "手动黑名单",
+            "rear_auto_blacklist": "后场自动", "firezone_fodder": "火力区炮灰"}
+
+
+def _format_chunk_table(sample: dict | None, scene) -> list[str]:
+    if sample is None:
+        return ["（缺帧）"]
+    outlier_ids = {frozenset(c.zombie_ids) for c in sample["outliers"]}
+    lines = []
+    if excluded := sample.get("excluded_count"):
+        raw = sample["raw_count"]
+        reasons = sample["excluded_by_reason"]
+        detail = "、".join(f"{label} {reasons[key]}" for key, label in _REASONS.items() if key in reasons)
+        lines.append(f"- 已排除 {excluded} 只僵尸（{detail}；原始存活 {raw} 只，展示 {raw - excluded} 只）")
+    for z in sample.get("low_altitude_balloons", []):
+        lines.append(f"- 低空气球，第 {z['row']} 路，x={z['x']:g} px（ID {z['id']}）")
+    clearance = sample.get("clearance") or {}
+    if clearance:
+        gaps = "，".join(f"{row}路 {gap:g}px" for row, gap in sorted(clearance.items()))
+        lines.append(f"- 前线净距：{gaps}")
+    if not sample["chunks"]:
+        return lines or ["（空场或无存活僵尸）"]
+    lines.extend([
+        "",
+        "| 行 | 兵种 | 出生波 | 数量 | 血量均值（最小..最大） | x 左..均..右 | 状态 | 标记 |",
+        "| :---: | :--- | :---: | :---: | :--- | :--- | :--- | :--- |",
+    ])
+    for c in sorted(sample["chunks"], key=chunk_order):
+        hp_str = f"{c.hp_mean:.0f}" if c.hp_min == c.hp_max else f"{c.hp_mean:.0f}（{c.hp_min}..{c.hp_max}）"
+        if c.shield_max > 0:
+            shield = str(c.shield_max) if c.shield_min == c.shield_max else f"{c.shield_min}..{c.shield_max}"
+            hp_str += f"(+{shield}盾)"
+        x_str = f"{c.x_left:.1f}..{c.x_mean:.1f}..{c.x_right:.1f}"
+        flags = "、".join(f"{k}×{v}" for k, v in c.flags_summary.items()) or "-"
+        tag = "疑似漏炸" if frozenset(c.zombie_ids) in outlier_ids else "-"
+        if c.dying_head:
+            tag = "濒死排头"
+        lines.append(
+            f"| {c.row} | {c.zombie_name} | {format_wave_label(c.from_wave, scene)} | ×{c.count} | {hp_str} | {x_str} | {flags} | {tag} |"
+        )
+    return lines
+
+
+def _describe_op(ev: dict) -> str:
+    kind = ev.get("kind", "")
+    op_id = ev.get("op_id", "?")
+    if kind == "cob":
+        src = f"{ev.get('row', '?')}-{ev.get('col', '?')}"
+        dst = f"({ev.get('target_row', '?')},{ev.get('target_col', '?'):g})" if isinstance(ev.get("target_col"), (int, float)) else f"({ev.get('target_row', '?')},{ev.get('target_col', '?')})"
+        return f"炮#{op_id} {src}->{dst}"
+    pos = f"({ev.get('row', '?')},{ev.get('col', '?')})"
+    label = {"special": "灰烬/冰", "squished_special": "受压触发", "squash": "窝瓜",
+             "wakeup": "咖啡唤醒"}.get(kind, kind or "操作")
+    return f"{label}#{op_id} {pos}"
+
+
+def _checkpoint_label(ev: dict) -> str:
+    kind = ev["event"]
+    if kind == "op_impact":
+        return f"@生效 {_describe_op(ev)}"
+    if kind == "wave_refresh":
+        return f"@刷新 w{ev.get('previous_wave', '?')}->w{ev.get('wave', '?')}"
+    if kind == "anomaly":
+        label = f"@异常 {ev.get('kind', '')}"
+        if ev.get("kind") in ("plant_damaged", "plant_lost"):
+            layer = _LAYERS.get(ev.get("layer"), "植物")
+            label += f" {ev.get('row', '?')}-{ev.get('col', '?')} {layer}"
+            if ev["kind"] == "plant_damaged":
+                if "merged_count" in ev:
+                    label += (f"（合并 {ev['merged_count']} 次，累计 -{ev['damage']} HP，"
+                              f"{ev['first_clock']}..{ev['last_clock']} cs）")
+                else:
+                    label += f" -{ev.get('damage', '?')} HP"
+        return label
+    if kind == "extra_probe":
+        return f"@探针 {ev.get('label', '')}"
+    return f"@{kind}"
+
+
+def _checkpoints(timeline):
+    """Keep the last sample of each damage streak without modifying the JSON timeline."""
+    active = {}
+    output = []
+    for ev in timeline:
+        key = ev.get("plant_id")
+        if key is None:
+            key = (ev.get("row"), ev.get("col"), ev.get("layer"))
+        anomaly = ev["event"] == "anomaly"
+        if anomaly and ev.get("kind") == "plant_lost":
+            active.pop(key, None)
+        if ev.get("sample") is None:
+            continue
+        if anomaly and ev.get("kind") == "plant_damaged" and type(ev.get("damage")) is int:
+            first = ev.get("first_clock", ev["clock"])
+            last = ev.get("last_clock", ev["clock"])
+            if key in active:
+                index = active[key]
+                prev = output[index]
+                if 0 <= first - prev.get("last_clock", prev["clock"]) <= 50:
+                    ev = dict(ev, merged_count=prev.get("merged_count", 1) + 1,
+                              damage=prev["damage"] + ev["damage"],
+                              first_clock=prev.get("first_clock", prev["clock"]), last_clock=last)
+                    output[index] = None
+            active[key] = len(output)
+        output.append(ev)
+    return [ev for ev in output if ev is not None]
+
+
+def format_hp_chunks_report_zh(report: BattleReport) -> str:
+    """Full checkpoint-by-checkpoint HpChunk (血量块) Chinese Markdown report."""
+    scene = report.session.get("scene_name")
+    lines = [format_battle_report_zh(report), "", "---", "", "# 血量块（HpChunk）逐检查点明细"]
+    for r in report.rounds:
+        if not r["round_index"]:
+            continue
+        lines.extend(["", f"## 第 {r['round_index']} 轮"])
+        # Build snapshot_id -> (wave, source_labels) lookup from timeline events
+        snap_meta: dict[int, tuple[int | None, list[str]]] = {}
+        for ev in r["timeline"]:
+            sid = ev.get("snapshot_id")
+            if sid is None:
+                continue
+            wave = ev.get("wave")
+            label = _checkpoint_label(ev)
+            cur_wave, labels = snap_meta.setdefault(sid, (wave, []))
+            if cur_wave is None and wave is not None:
+                snap_meta[sid] = (wave, labels)
+            if label not in labels:
+                labels.append(label)
+
+        impacts = [s for s in r["snapshots"] if s["op_ids"]]
+        checkpoints = _checkpoints(r["timeline"])
+        if not impacts and not checkpoints:
+            lines.append("（无生效快照）")
+        for s in sorted(impacts + checkpoints, key=lambda item: item["clock"]):
+            if "sample" in s:
+                title = _checkpoint_label(s)
+                lines.extend(["", f"### w{s.get('wave', '?')} / {s['clock']} cs · {title}", ""])
+                lines.extend(_format_chunk_table(s["sample"], scene))
+                continue
+            wave, labels = snap_meta.get(s.get("snapshot_id"), (None, []))
+            wave_str = f"w{wave}" if wave is not None else "w?"
+            src_str = "；".join(labels) if labels else f"@生效 操作 {s['op_ids']}"
+            delta = s.get("delta")
+            if delta is None:
+                delta_str = "前后帧缺失"
+            else:
+                delta_str = (f"原群净减 {delta['hp_loss']} HP，消失 {len(delta['disappeared'])} 只，"
+                             f"新增 {len(delta['appeared'])} 只")
+            lines.extend([
+                "",
+                f"### {wave_str} / {s['clock']} cs · {src_str}（{delta_str}）",
+                "",
+                "**生效前（t-1 cs）**",
+            ])
+            lines.extend(_format_chunk_table(s.get("pre"), scene))
+            lines.extend(["", "**生效后（t+1 cs）**"])
+            lines.extend(_format_chunk_table(s.get("post"), scene))
+    return "\n".join(lines)

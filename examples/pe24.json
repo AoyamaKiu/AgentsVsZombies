@@ -1,0 +1,38 @@
+{
+  "lineup": "LI43bJyUlNTYBS00RdPXWnxsNHHS3FlXRbJUVHQGQ8pW",
+  "scene": "PE",
+  "wavelength": 601,
+  "waves": [
+    {"waves": "1-8,11-18", "cycle": [
+      {"ops": [
+        {"op": "cob", "t": 359, "rows": [2, 5], "col": 8.8},
+        {"op": "cob", "t": 466, "rows": [1, 5], "col": 7.7}
+      ]},
+      {"ops": [
+        {"op": "cob", "t": 295, "rows": [2, 5], "col": 8.8},
+        {"op": "ice", "t": 295, "stored": true, "row": 4, "col": 9}
+      ]},
+      {"ops": [
+        {"op": "cob", "t": 295, "rows": [2, 5, 2, 5], "col": 8.8},
+        {"op": "cob", "t": 405, "rows": [1, 5], "col": 8.8}
+      ]}
+    ]},
+    {"waves": "9,19", "wavelength": 1803, "ops": [
+      {"op": "cob", "t": 295, "rows": [2, 5, 2, 5], "col": 8.8},
+      {"op": "cob", "t": 405, "rows": [1, 5], "col": 8.8},
+      {"op": "ending_cleanup", "t": 960, "rows": [2, 5], "col": 8.8}
+    ]},
+    {"waves": 10, "wavelength": 1202, "ops": [
+      {"op": "cob", "t": 341, "rows": [2, 5], "col": 8.8},
+      {"op": "cob", "t": 398, "rows": [2, 5], "col": 8.8},
+      {"op": "cob", "t": 508, "rows": [1, 5], "col": 8.8}
+    ]},
+    {"waves": 20, "wavelength": 1803, "ops": [
+      {"op": "coral_clear", "card": "cob", "t": 223, "row": 4, "col": 7.5875},
+      {"op": "cob", "t": 341, "rows": [2, 5], "col": 8.8},
+      {"op": "cob", "t": 398, "rows": [2, 5], "col": 8.8},
+      {"op": "cob", "t": 508, "rows": [1, 5], "col": 8.8},
+      {"op": "ending_cleanup", "t": 960, "rows": [2, 5], "col": 8.8}
+    ]}
+  ]
+}
