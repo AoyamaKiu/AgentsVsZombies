@@ -46,21 +46,34 @@ flowchart LR
 
 | 层次 | 源码文件 | 核心数据结构 / 入口函数 | 关键约束 |
 | :--- | :--- | :--- | :--- |
-| 紧凑语法前端 | [pvzt.py](../../src/agents_vs_zombies/compiler/pvzt.py) | `parse_pvzt`（L174）、`dump_pvzt`（L280） | 仅支持效果轴；内置波段步进压缩 |
-| 统一计划 IR | [ir.py](../../src/agents_vs_zombies/compiler/ir.py) | `PlanOp`（L27）、`WaveSpec`（L43）、`WavePlan`（L51） | 1-based 波/行/列；校验场地禁怪与合法格点 |
-| 闭式物理引擎 | [physics.py](../../src/agents_vs_zombies/compiler/physics.py) | `flight_cs`、`walk_time`、`_coverage`、`imp_envelope` | 纯解析计算；无时间步进循环 |
-| 资源与态势检查 | [checker.py](../../src/agents_vs_zombies/compiler/checker.py) | `check_plan`（L411）、`_cobs`、`_ice_stock`、`_giants` | 输出 `P0` / `P1` / `P2` 告警与快照 |
-| 单向骨架生成 | [codegen.py](../../src/agents_vs_zombies/compiler/codegen.py) | `generate_avz2_script`（L340）、`_Generator`（L181） | 默认拒生 `P0` 阻塞计划；操作数守恒校验 |
+| 紧凑语法前端 | [pvzt.py](../../src/agents_vs_zombies/compiler/pvzt.py) | `parse_pvzt`（L177）、`dump_pvzt`（L283） | 仅支持效果轴；支持波段步进、`len_min`/`len_max`、`temp_ice` 与负时刻 |
+| 统一计划 IR | [ir.py](../../src/agents_vs_zombies/compiler/ir.py) | `PlanOp`（L27）、`WaveSpec`（L43）、`WavePlan`（L53） | 1-based 波/行/列；校验场地禁怪、波长上下界与合法格点 |
+| 闭式物理引擎 | [physics.py](../../src/agents_vs_zombies/compiler/physics.py) | `empty_lane_delay`、`flight_cs`、`walk_time`、`_coverage`、`imp_envelope` | 纯解析计算；无时间步进循环 |
+| 双边安全窗引擎 | [windows.py](../../src/agents_vs_zombies/compiler/windows.py) | `first_true`（L12）、`_edge`（L24）、`add_windows`（L118） | 分段二分求 `[t_min, t_max]`；含冰护卫与微抖动探测 |
+| 资源与态势检查 | [checker.py](../../src/agents_vs_zombies/compiler/checker.py) | `check_plan`（L649）、`_bounds`、`_probe_resources`、`_cobs`、`_ice_stock`、`_ending` | 输出 `P0` / `P1` / `P2`、双端资源账本与自然输出校准 |
+| 单向骨架生成 | [codegen.py](../../src/agents_vs_zombies/compiler/codegen.py) | `generate_avz2_script`（L353）、`_Generator`（L181） | 默认拒生 `P0` 阻塞计划；三层代码分区与操作数守恒校验 |
+
+### 1.3 上游 `.pvzt` 渊源与本项目扩展
+
+本项目紧凑轨道格式 `.pvzt` 的词法风格参考自开源项目 [BlueRoseMike/pvztools](https://github.com/BlueRoseMike/pvztools)（MIT 许可，详见其 [track-format.md](https://github.com/BlueRoseMike/pvztools/blob/main/docs/track-format.md) 第 4 节），由本仓库独立实现解析与导出，未引入上游代码或运行时依赖。面向离线闭式验证与 LLM 辅助排程需求，本项目在上游基础轨道语法上进行了以下明确约束与扩展：
+
+| 维度 | 上游社区轨道 / `pvztools` 基础形态 | 本项目扩展与约束 |
+| :--- | :--- | :--- |
+| 时间基准 | 兼容轨道节奏描述与操作时序 | 强制全篇采用相对刷新的**效果轴**（`timing: effect`），支持波前负时刻（`t < 0`）；飞行时间与咖啡提前量统一由引擎反推 |
+| 头部元数据 | `scene`、`lineup`、节奏说明等基础头字段 | 保留兼容忽略 `rhythm`/`dialect`/`cards`/`protect`；新增 `len_min`、`len_max`、`temp_ice`、`slots`、`sun`、`game_speed`、`repeat` |
+| 波头与周期 | 按波号或区间组织波块 | 支持步进选择器（`w1~7%3`）、`cycle` 多步循环块，以及波级与步骤级覆盖 `len` / `len_min` / `len_max` / `zombies` |
+| 操作语义 | 炮击、种植、铲除等基本动作 | 新增白昼存冰唤醒 `I*`、消珊瑚 `CORAL`/`CORAL*`/`CORAL:cob`、收尾补炮 `E[targets]`、条件主动垫材 `C!`/`W!`、定时铲除窗 `C T1~T2` 与同刻串联 `&` / 相对偏移 `+N` |
+| 守恒校验 | 语法检查与脚本导出 | 绑定 `WavePlan` AST 与 `plan convert` 往返等价断言，禁止压缩或展开过程静默丢操作 |
 
 表示层与计算层分离带来两项直接收益：
 
 1. **显著压缩上下文体积**：仓库随仓示例实测字符数，[pe10.pvzt](../../examples/pe10.pvzt) 为 341 字符，较 [pe10.json](../../examples/pe10.json)（1,133 字符）压缩 **69.9%**；[pe24.pvzt](../../examples/pe24.pvzt) 为 437 字符，较 [pe24.json](../../examples/pe24.json)（1,481 字符）压缩 **70.5%**。主要压缩来自波头步进选择器（如 `w1~7%3,11~17%3`）、同行合并与省略默认键名。
-2. **杜绝手算提前量错误**：计划只记录本波刷新后的**生效时刻**（`0 <= t <= wavelength`）。飞行时间、屋顶尾列延迟与咖啡豆唤醒提前量统一由编译器反推，消除操作轴与效果轴混用导致的 100 `cs` 或 373 `cs` 级偏移。
+2. **杜绝手算提前量错误**：计划只记录本波刷新的**生效时刻**（整数 `t <= wavelength`，支持波前负时刻 `t < 0`）。飞行时间、屋顶尾列延迟与咖啡豆唤醒提前量统一由编译器反推，消除操作轴与效果轴混用导致的 100 `cs` 或 373 `cs` 级偏移。
 
 格式互转入口 `_cmd_plan_convert`（[cli.py](../../src/agents_vs_zombies/cli.py) L120–L138）内置**往返守恒断言**：序列化后重新解析得到的 `WavePlan` 必须与原 AST 严格相等，否则抛出 `Plan round-trip mismatch`，防止压缩逻辑静默丢操作。
 
 > [!NOTE]
-> `WavePlan.to_dict()`（`ir.py:L71-99`）会对连续同属性操作按行合并，但对无坐标冰（`col is None`）逐个保留独立字典（`ir.py:L214-217`），因为没有行号位串可用于表达多重性。
+> `WavePlan.to_dict()`（`ir.py:L73-108`）会对连续同属性操作按行合并，但对无坐标冰（`col is None`）逐个保留独立字典（`ir.py:L229-232`），因为没有行号位串可用于表达多重性。
 
 ---
 
@@ -133,27 +146,49 @@ $$\Delta_{i,k} = (h_i - h_{\text{prev}} - 3475) - \bigl(\delta(\text{aim}_i, \te
     f(8.5) = 369 cs,  f(6.25) = 370 cs  ──► 飞行差 +1 cs  ──► margin = -1 cs (撞冷却 P0!)
 ```
 
-由于 `500` 介于 `499` 与 `515` 之间，第 1 轮恰好擦边通过，而第 2 轮轮换到尾列 5 后，发射提前 1 `cs` 即触发 `COB_CD`（`P0`）。一次相位展开即可穷举全部可能循环相位，避免漏报。
+由于 `500` 介于 `499` 与 `515` 之间，第 1 轮恰好擦边通过，而第 2 轮轮换到尾列 5 后，发射提前 1 `cs` 即触发冷却违例（`P0`）。一次相位展开即可穷举全部可能循环相位，避免漏报。
 
-### 2.4 存冰账本双下界与稳态守恒
+此外，`_cobs()`（`checker.py:L159-207`）将轮内违例与完整轮跨界违例显式拆分：
 
-白昼存冰（`op.stored=True`）消耗的是「预存冰菇 + 后期补种冰菇」，不直接按每次唤醒扣除冰卡冷却。`_ice_stock()`（`checker.py:L47-81`）维护一条**乐观双下界**队列：
+- **轮内或局部片段违例**：仍报 `P0` `COB_CD`。
+- **完整轮跨界回绕违例（`w20 -> w1`）**：当跨越轮数 $r = -\lfloor (i - c) / m \rfloor > 0$ 且存在过场时间 `transition_cs` 时，独立归类为 `P0` `COB_CD_WRAP`，并直接给出满足闭环所需的最小第 20 波时长：
 
-- 初始预存冰数 `stock = len(asleep)`（开局场上沉睡冰菇数）。
-- 初始空位 `spare` 为计划唤醒格集合减去 `asleep`（可立即开始预补的空位）。
-- 将所有可用空位时间排为序列 `vacancies = [0] * len(spare) + [hit_0, hit_1, ...]`——每次唤醒消费一朵冰菇，立刻腾出一个新空位。
+$$\text{min\_w20\_len\_cs} = L_{20} + \left\lceil \frac{-\Delta_{\text{worst}}}{r} \right\rceil$$
 
-对于超出初始存量的第 $i$ 次补冰需求（对应第 `stock + i` 次唤醒，生效时刻 `hit`），它至少同时受限于「最早空位可用」与「同卡槽上次冰卡冷却完成」：
+每向第 20 波多延 1 `cs`，每次跨界均额外获得 1 `cs` 冷却余量，便于策略作者区分「阵型轮内硬伤」与「仅需拖长 `w20` 收尾即可闭合的跨轮约束」。
 
-$$\text{ready}_i = \max\!\bigl(\text{vacancies}_i,\; \text{ready}_{i - \text{slots}} + 5000\bigr)$$
+### 2.4 存冰账本与现种预留调度
 
-（当 $i < \text{slots}$ 时仅取 $\text{vacancies}_i$。）若 $\text{ready}_i > \text{hit} - 298$（未能在咖啡豆起效前 298 `cs` 完成种植），立刻报出 `STORED_ICE_DEFICIT`（`P1`）。
+白昼存冰（`op.stored=True`）消耗的是「预存冰菇 + 开局临时存冰 + 后期补种冰菇」，不直接按每次唤醒扣除冰卡冷却。`_ice_stock()`（`checker.py:L48-90`）维护一条带现种冰预留约束的下界队列：
 
-此外，对循环完整轮次（`plan.repeat=True`），强制校验**稳态周期速率守恒**：
+- **初始存量**：`stock = len(asleep) + plan.temp_ice`（开局场上沉睡冰菇数加上头部声明的已备好临时存冰格数 `temp_ice`）。
+- **初始空位**：`empty = max(0, len(spare) - plan.temp_ice)`，避免把已计入 `temp_ice` 的格位重复当作可立即补种的空位。
+- **空位时间表与现种冰预留**：`vacancies = [0] * empty + [hit_0, hit_1, ...]`；同时将全部白昼现种冰用卡时刻排序存入 `reservations`。由于 $k$ 个冰卡槽在任意半开区间 `[t, t + 5000)` 内最多允许 $k$ 次用卡，每次为超出初始存量的补冰寻找最早可行时刻 `ready` 时，若落入任意已被 $k$ 次用卡占满的 5,000 `cs` 窗口内，则推迟至该窗口最早一次用卡释放（`first + 5000`），随后插入 `reservations`。
+
+若 `ready > hit - 298`（未能在咖啡豆起效前 298 `cs` 完成种植），报 `STORED_ICE_DEFICIT`（`P1`）。对循环完整轮次（`plan.repeat=True`），继续强制校验**稳态周期速率守恒**：
 
 $$(\text{demand} + \text{len}(\text{direct})) \times 5000 \le \text{slots} \times (D + T_{\text{tr}})$$
 
-因为开局存冰属于一次性库存而非周期收入，若存冰需求与现种冰之和超过冰卡在单周期内的最大产能，迟早会在后续轮次耗尽库存。同时，若开局满存冰、双冰槽、`w1–w3` 冰卡全闲置且总需求大于初始库存，额外给出 `ICE_STOCK_IDLE`（`P2`）提示。
+同时，若开局满存冰（`empty == 0`）、双冰槽、`w1–w3` 冰卡全闲置且总需求大于初始库存，给出 `ICE_STOCK_IDLE`（`P2`）提示。
+
+### 2.5 波长双端边界与压力情景复验
+
+单一标称波长在缺少红眼/白眼巨人的出怪池中极易出现**提前刷新漏报**：当波内灰烬迅速打穿剩余 50%–65% 血量阈值时，原定 `1200–1800 cs` 的波次会塌缩至 `601 cs`（`w9`/`w19` 塌缩至 `1346 cs`），瞬间击穿炮与卡的复用冷却。反之，慢刷新与超时延后会放大跨波巨人的前线推进距离。
+
+`_bounds()`（`checker.py:L210-253`）依据 [Board.cpp L5403-5513](https://github.com/ruslan831/PlantsVsZombies-decompilation/blob/325b2229a7225d73870bb69322eefcda3a45bf8d/Lawn/Board.cpp#L5403-L5513) 与 [02-spawning-refresh-and-board.md](../knowledge/02-spawning-refresh-and-board.md) §4.1，为每波确定 `[min_len, max_len]`（显式 `len_min`/`len_max` 优先，并保证 `0 < len_min <= wavelength <= len_max`）：
+
+| 波次类型 | 最早激活下界（轻压 / 达标后） | 最迟超时上界 | 反编译机制依据 |
+| :--- | :---: | :---: | :--- |
+| 普通波（`w1–8, 10–18`） | `min(len, min(2500, max(401, trigger) + 200))`（最早 `601 cs`） | `max(len, 3099)` | 401 `cs` 起测 50%–65% 余血，触发后置 200 `cs` 倒计时；超时上限 `2500 + 600 - 1` |
+| 大波前收尾（`w9, w19`） | `min(len, min(4500, max(401, trigger) + 200) + 745)`（最早 `1346 cs`） | `max(len, 5245)` | 需清零或达 `4500 cs` 上限，再以 `750 cs` 大波预警替换末尾 `5 cs`（`+745`） |
+| 终波（`w20`） | `min(len, max(1, trigger))`（无 200 `cs` 倒计时） | `max(len, 5500)` | `Zombie.cpp:L7091-7161`：清场立即结算，最长 `5499 + 1 cs` |
+
+CLI 选项 `--pressure` 提供五档情景：`auto`（默认，保留计划出怪表同时按轻压探测短波与超时探测长波）、`nominal`（省略端点等于标称值）、`GG`（保留双巨人，按受击一路集中最重巨人累计 35% 扣血或清零时刻估算 `trigger`）、`0G`（剔除红眼）与 `00`（剔除双巨人）。
+
+在拿到全部波次的 `[min_len, max_len]` 后，引擎同步执行双端复验：
+
+1. **左端短波资源复验（`_probe_resources`, `checker.py:L256-299`）**：以每波 `min_len` 重建绝对时钟并重排发炮/用卡顺序，独立复算炮 FIFO、卡槽与存冰账本，将结果写回 `pessimistic_margin_cs`。凡标称通过但短波跌破零者，报 `P1` `EARLY_REFRESH_COB_CD`、`EARLY_REFRESH_CARD_CD` 或 `EARLY_REFRESH_STORED_ICE_DEFICIT`；若波内操作时刻大于 `min_len`，另报 `P1` `EARLY_REFRESH_OVERRUN`。
+2. **右端长波前线复验（`_right_front`, `checker.py:L513-545`）**：当任意波 `max_len > wavelength` 时，按各波 `max_len` 累积长时钟 `long_start` 并重排冰点，沿长轨道推进跨波残血巨人直至保证致死或首次触线；仅在名义轨道未报 `SMASH_LINE` 的新触线处报 `P1` `LATE_REFRESH_SMASH_LINE`。
 
 ---
 
@@ -275,7 +310,30 @@ while lo <= hi:
 
 1. **条件投掷（`checker.py:L280-285`）**：仅当巨人已跨过半血（`HP/2 < damage < HP`）、未在本轮轰炸中必然死亡，且右界仍满足 `x[1] > 400` 时，才调度一次投鬼时刻。投掷动画需累计 `105 cs` 的等效动作时间，由 `throw_time()`（`physics.py:L229-242`）沿 `_motion_windows()` 积分求得（冻结期间暂停、减速期间半速），并冻结该巨人之后的位移起点 `origin`。
 2. **砸线警报（`checker.py:L258-262`）**：当 `int(x[0]) <= smash_line`（防线接触点减巨人攻击偏移 `-30 px`，含临时垫材推前后的前沿）时记录 `SMASH_LINE`（`P1`）。若某巨人乐观上已死（`damage >= HP`）但因存在 `partial` 尚未被保证击杀（`guaranteed < HP`），保留其追踪直至首次触及防线（`checker.py:L291-292`）。
-3. **收尾波判定（`_ending`, `checker.py:L390-408`）**：在第 9、19、20 波结束后，若 `damage < HP` 且该行无静态自然输出（`io_level == 0`），报 `ENDING_DAMAGE`（`P0`）；有自然输出则降级为 `ENDING_NATURAL_OUTPUT`（`P1`）并打印剩余血量；若仅 `damage >= HP > guaranteed`，报 `ENDING_PARTIAL`（`P1`）。
+3. **收尾波自然输出校准与终波门禁（`_lane_output` / `_natural` / `_ending`, `checker.py:L548-646`）**：在第 9、19、20 波结束后，除静态 `io_level` 外，按单怪射程模型沿波内时长解析计算两档自然输出：
+   - **`natural_damage`（保守无滞留自然输出）**：仅累计快慢两端均处于武器射程内且尚未触线的完整攻击次数（瓜类预留 `120 cs` 投掷瞄准与飞行延迟）。
+   - **`sustained_damage`（持续前线拖延输出估计）**：在目标于接触线持续受阻且处于武器射程内的条件下，累计整波可达输出（短程喷菇/忧郁菇若接触线超出射程则退化为 `natural_damage`）。
+   - **分级口径**：若 `damage + sustained_damage < HP` 且 `io_level == 0`，报 `P0` `ENDING_DAMAGE`；若 `damage < HP` 但 `io_level >= 1` 或 `sustained_damage` 可补足缺口，降级为 `P1` `ENDING_NATURAL_OUTPUT` 并标注仍需核对拖延与索敌；若 `damage >= HP > guaranteed`，报 `P1` `ENDING_PARTIAL`。对于第 20 波，若 `guaranteed + natural_damage < HP` 且波内无显式 `ending_cleanup` 补炮，额外报 `P1` `W20_MANUAL_ENDING`，显式标出脚本尚未具备终波无人值守能力。
+
+### 3.6 操作双边安全窗与微延迟抖动检验
+
+单点通过检查无法区分「余量 80 `cs` 的稳健操作」与「差 1 `cs` 即漏怪的悬崖操作」。[windows.py](../../src/agents_vs_zombies/compiler/windows.py) 在不引入时间步进循环的前提下，以每个核心操作（炮、灰烬、冰）的名义生效时刻 `op.t` 为中心，通过**分段二分搜索**反求双边安全时刻窗 `[t_min, t_max]`：
+
+1. **目标集合与合法边界**：
+   - **炮与灰烬**：收集名义时刻已被该操作全覆盖（`full`）的目标集合（含同波目标、跨波巨人与已投掷小鬼）；搜索区间 `begin = op.t - jitter if op.t < 0 else 0`、`end = wavelength`（波前负时刻不纳入未出生的本波僵尸；`w20` 消珊瑚按 `Board.cpp:L4826-4829` 限定在 `200..249` 或 `< 200`）。
+   - **寒冰菇**：先构造 `_ice_guard()`（`windows.py:L87-115`），校验移冰后本波既有全覆盖灰烬/炮击是否仍保持全覆盖；再遍历活跃巨人，跳过在名义时刻已触线的巨人（避免被既有 `SMASH_LINE` 坍缩为空窗），对未触线巨人用 `first_true(..., start=max(begin, op.t))` 求最早触线截止时刻。
+2. **分段二分与延迟扣减**：
+   - `_edge()`（`windows.py:L24-33`）在所有冰点、灰烬点及小鬼抛物线最高点/落地点（`imp_phases`, `physics.py:L330-334`）处切分单调子段，向左右两侧二分求取最远安全点 `left` 与 `right_raw`。
+   - 计入原生生效延迟不确定度 `delay`：陆路炮 `empty_lane_delay = 3 cs`（`373..376 cs`，水路与屋顶为 `0`，屋顶尾列飞行范围单列于 `flight_cs`），白昼咖啡唤醒 `delay = 1 cs`（`298..299 cs`）。延迟从右界扣除：
+
+$$t_{\min} = \text{left}, \qquad t_{\max} = \text{right}_{\text{raw}} - \text{delay}, \qquad m_L = t - t_{\min}, \qquad m_R = t_{\max} - t$$
+
+若 $m_R < 0$，报 `P1` `ACTIVATION_DELAY`（生效延迟本身已超窗）。
+
+3. **微延迟抖动鲁棒性（`--jitter-cs N`）**：
+   - 当 `jitter_cs = N > 0`（如 `N = 2` 对应 `±20 ms`）时，引擎在两层执行对称探测：
+     - **空间与时机层（`windows.py:L201-208`）**：验证 `op.t - N`、`op.t + N` 及叠加 `delay` 后均满足 `safe()`；若名义通过（`min(m_L, m_R) >= 0`）但余量小于 `N` 或端点失效，报 `P1` `FRAGILE_TIMING` 并给出精确 `safe_jitter_cs = min(m_L, m_R)`。
+     - **资源复用层（`checker.py:L285-293`）**：由于相邻两次同槽发炮或用卡可能一迟一早产生最坏 `2N` 压缩，对标称轨与短波轨分别检查 `0 <= margin < 2N`，命中时同样报 `P1` `FRAGILE_TIMING` 并给出 `safe_jitter_cs = margin // 2`。
 
 ---
 
@@ -316,20 +374,22 @@ while lo <= hi:
 | 5 | **伴舞仅按首次召唤建模**：`backup_rise()` 仅追踪舞王首次举手召唤，不模拟周期性二次、三次补召 | `physics.py:L163-176` | 长波长（如 `> 1200 cs`）拖延波次中，残存舞王二次召出的伴舞位置与破土时机不在包络内 | 扩展为按召唤周期生成的波内多段破土区间 |
 | 6 | **未模拟海豚跃起与非冰冻减速源**：海豚慢端按每次冰菇统一加 `299 cs` 处理，未计入水路魅惑/黄油/大蒜改道等交互 | `physics.py:L294-299` | 含玉米投手定身、大蒜改道或特定卡时机免疫的泳池阵型，海豚位置右界偏宽松 | 按实际入水时刻细分冰冻是否命中跃起免疫帧 |
 
-### 5.2 资源调度与几何边界盲区
+### 5.2 资源调度、压力情景与边界盲区
 
 | # | 当前近似 / 假设 | 源码位置 | 触发偏差的实战场景 | 潜在改进方向 |
 | :-: | :--- | :--- | :--- | :--- |
-| 7 | **存冰全局乐观下界**：`_ice_stock()` 只校验总量、空位序列与周期平均速率，未解逐格排程与现种冰抢卡顺序 | `checker.py:L47-81` | 同一波次同时出现「白昼现种冰」与「紧接着存冰补种」时，可能存在局部抢卡或阳光尖峰冲突而未报 `STORED_ICE_DEFICIT` | 把 `stored` 补冰时刻并入 `cards["ice"]` 做可行区间调度验证（如贪心 EDF） |
-| 8 | **陆路炮固定 `373 cs`**：忽略无僵尸空行发炮时游戏内部 `0–3 cs` 的随机/判定延迟 | `physics.py:L31-38` | 陆路极限预判空行收尾炮或精密拦截刚刷新波次时，实际落地可能晚 `1–3 cs` | 对疑似空行发炮输出 `373–376 cs` 区间并提示 `P2` 风险 |
-| 9 | **双色巨人换炮策略仅作提示**：检测到任意发炮即发 `COB_SWAP`（`P2`），未自动核验 `320 + 625 = 945 cs` 换炮窗口的可行性 | `checker.py:L180-182` | 依赖「炸完现种现补」替代 `3475 cs` 装填的高速阵型，需人工核查阳光与无巨人窗口 | 增加显式换炮 IR 节点并校验 `945 cs` 与阳光消耗 |
-| 10 | **收尾与阳光不计自然收入**：`_resources()` 仅累加计划中显式及隐式卡牌支出，不模拟向日葵/天降阳光/小阳光菇收入 | `checker.py:L141-145` | 极长多波循环或频繁补冰/补垫材的阵型，静态 `sun_balance` 会偏悲观 | 支持可选的阳光产出率配置（仅作保守提示） |
-| 11 | **小鬼与部分僵尸未细化 `0..3 cs` 或跨零取整漂移**：`_span()` 用单点高度代入 `int(y - h)`；虽然 `dy(h)` 保持准凸，但极限 1 `px` 切边仍依赖原版 `Rect` 行为 | `physics.py:L87-90` | 极端 `1 px` 贴边全覆盖场景（如卡格极限边缘炮） | 补齐实测真机截图回归样例，对距离边界 `<= 1 px` 的 `full` 额外加 `P2` 警告 |
+| 7 | **存冰仍按总池调度、未绑定具体格位**：`_ice_stock()` 已引入 `temp_ice` 与现种冰 `reservations` 预留槽区间调度，但未绑定具体 `(row, col)` 坐标冲突与弹坑阻挡 | `checker.py:L48-90` | 多处指定格位交替补冰且与核坑/临时植物争格时，可能存在局部格位冲突未检出 | 增加格位级占用时间表与核坑 `18000 cs` 生命周期追踪 |
+| 8 | **陆路空行 `0..3 cs` 延迟按保守全扣处理**：`windows.py` 与 `flight_cs` 已对全部陆路炮计入 `3 cs` 右界扣减，但未区分目标行实时是否有怪（空行与非空行同口径） | `physics.py:L31-34`、`windows.py:L131-139` | 有怪必落于 `373 cs` 的极限陆路炮可能多报 `1..3 cs` 的 `ACTIVATION_DELAY` 或 `FRAGILE_TIMING` | 结合快照行内是否有必存目标区分「必占行（0 延迟）」与「可能空行（0..3 cs）」 |
+| 9 | **双色巨人换炮策略仅作提示**：检测到任意发炮即发 `COB_SWAP`（`P2`），未自动核验 `320 + 625 = 945 cs` 换炮窗口的可行性 | `checker.py:L205-206` | 依赖「炸完现种现补」替代 `3475 cs` 装填的高速阵型，需人工核查阳光与无巨人窗口 | 增加显式换炮 IR 节点并校验 `945 cs` 与阳光消耗 |
+| 10 | **收尾与阳光不计自然收入**：`_resources()` 仅累加计划中显式及隐式卡牌支出，不模拟向日葵/天降阳光/小阳光菇收入 | `checker.py:L150-156` | 极长多波循环或频繁补冰/补垫材的阵型，静态 `sun_balance` 会偏悲观 | 支持可选的阳光产出率配置（仅作保守提示） |
+| 11 | **压力情景估算缺少出怪数量权重**：`_bounds()` 基于种类表做轻压/重压单路集中假设，不还原随机出怪权重与多路血量分摊 | `checker.py:L210-253` | 中等出怪权重下，实际提前刷新时刻可能介于 `00` 与 `GG` 情景之间 | 结合 `average` / `internal` 权重的解析期望血量分布给出置信区间 |
+| 12 | **持续自然输出依赖单怪滞留与无分摊假设**：`_natural()` 的 `sustained_damage` 假定目标停在接触线且未被杂兵分摊火力 | `checker.py:L574-614` | 冰瓜溅射受高密度杂兵抢目标，或前线垫材不足导致巨人提前砸毁植物时，实得输出低于估算 | 引入多怪密度折损系数并联动实测真机 `battle_report` 校验 |
+| 13 | **安全窗固定其余事件与既有投鬼历史**：`add_windows()` 仅做单操作局部扫查，不联立求解多门炮同步平移的耦合可行域 | `windows.py:L118-208` | 多操作整体平移同一偏移量时可能仍可行，但单操作固定他项时显示较窄余量 | 增加同波协同偏移（群平移）探针 |
 
 ### 5.3 评审核查与反馈入口
 
 评审者可按以下顺序快速复核本文每一项声明：
 
-1. **校验数学与常量**：对照 [physics.py](../../src/agents_vs_zombies/compiler/physics.py) 中的 `ROOF_FLIGHT`、`ASH_DAMAGE`、`CHILL_CS`、`SPEED` 与 [01-entities-and-numbers.md](../knowledge/01-entities-and-numbers.md) 中的来源标注。
-2. **校验往返守恒与压测示例**：执行 `avz-agent plan convert examples/pe24.pvzt --to json` 与 `avz-agent check-plan examples/pe24.pvzt --detail`，对比本文第 1.2 节与第 2 节口径。
-3. **重点挑刺方向**：优先检查第 5 节表内编号 **1、2、4、7、8**——这五项最容易在极限无尽阵型（如极短波长、屋顶多炮循环、白昼高密度存冰或极限切边）中触发包络偏差或漏报。
+1. **校验数学与常量**：对照 [physics.py](../../src/agents_vs_zombies/compiler/physics.py) 中的 `ROOF_FLIGHT`、`ASH_DAMAGE`、`CHILL_CS`、`SPEED`、`empty_lane_delay` 与 [01-entities-and-numbers.md](../knowledge/01-entities-and-numbers.md)、[02-spawning-refresh-and-board.md](../knowledge/02-spawning-refresh-and-board.md) 中的来源标注。
+2. **校验往返守恒与压测示例**：执行 `avz-agent plan convert examples/pe24.pvzt --to json` 与 `avz-agent check-plan examples/pe24.pvzt --detail --pressure auto --jitter-cs 2`，对比本文第 1.2 节、第 2 节与第 3.6 节口径。
+3. **重点挑刺方向**：优先检查第 5 节表内编号 **1、2、4、11、12**——这五项最容易在极限无尽阵型（如极短波长、屋顶多炮循环、无红眼提前刷新或依赖自然输出收尾）中触发包络偏差或估算误差。

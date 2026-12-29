@@ -41,16 +41,16 @@ flowchart TD
 
 ### 声明式推理层（`compiler`）
 
-定义面向人类与智能体的轻量棋盘推理 IR（`WavePlan`），支持紧凑 `.pvzt` 轨道语法与 JSON 双向无损转换（`plan convert`）。`check-plan` 按「先大后小」原则输出默认中文摘要、分波推演态血量块（`--chunks` / `--waves`）及完整坐标明细，核查炮冷却与跨轮复用、寒冰菇窗口与减速延迟、小鬼抛物线垂直包络、存冰库存守恒及关底收尾分级；`gen-script` 将通过门禁的计划单向降级为纯净原生 `AvZ2` C++20 骨架脚本。
+定义面向人类与智能体的轻量棋盘推理 IR（`WavePlan`），参考 [BlueRoseMike/pvztools](https://github.com/BlueRoseMike/pvztools) 轨道风格独立实现紧凑 `.pvzt` 语法与 JSON 双向无损转换（`plan convert`），并扩展了效果轴强制、波前负时刻、`len_min`/`len_max` 与 `temp_ice`。`check-plan` 按「先大后小」原则输出默认中文摘要、分波推演态血量块（`--chunks` / `--waves`）及完整坐标明细，支持五档压力情景（`--pressure`）双端波长复验、分段二分双边安全窗 `[t_min, t_max]`、微延迟抖动探测（`--jitter-cs`）、跨轮回卷分离（`COB_CD_WRAP`）、存冰现种预留调度与收尾自然输出校准；`gen-script` 将通过门禁的计划单向降级为带三层代码分区的纯净原生 `AvZ2` C++20 骨架脚本。
 
 ### 真机执行层（`runtime`）
 
 使用纯 Python 编排脚本检查、编译、注入、存档暂存、超时守护与运行归档，不依赖平台相关批处理脚本：
 
-- **静态红线检查（`check-script`）**：离线拦截选卡越界、多模仿者、AvZ1 旧版 API、`ARemovePlant` 重载陷阱、脚手架越权调用及水路睡莲漏检；配置工具链时自动追加 32 位 Clang `-fsyntax-only` 语法检查。
-- **预制空场地存档（`data/saves/`）**：预置六个不绑定用户名的高轮次空场地存档（锁定出怪种子）。进关后改用帧内原生布阵，规避直接改写存档引发的 `reanim` 段崩溃。
-- **三段式静态脚手架（`cpp/`）**：预编译 `libavz.a` 与 `libagent_harness.a`，运行时仅重编并链接策略脚本 `script.o`。
-- **工作区归档（`workspaces/`）**：每次实跑自动归档 `run_config.json`、`telemetry.jsonl`、中文战报 `battle_report.md`、逐检查点 `hp_chunks.md` 与可选 PNG 事故截图。
+- **静态红线与防膨胀检查（`check-script`）**：离线拦截选卡越界、多模仿者、AvZ1 旧版 API、`ARemovePlant` 重载陷阱、脚手架越权调用及水路睡莲漏检；另提供四项非阻塞 P2 软预警（重复扫怪、过多协程、多处等炮协程、脚本行数膨胀）；配置工具链时自动追加 32 位 Clang `-fsyntax-only` 语法检查。
+- **预制空场地存档（`data/saves/`）**：预置六个不绑定用户名的高轮次空场地存档（`{DE,NE,PE,FE,RE,ME}_2022f_empty.dat`）。进关后由帧内原生布阵，首轮默认注入 `initial_sun = 8000` 并清空存档残留卡槽冷却（`reset_card_cds_on_start = true`），规避直接改写存档引发的 `reanim` 段崩溃与存档脏状态。
+- **三段式静态脚手架与核心损坏早停（`cpp/`）**：预编译 `libavz.a` 与 `libagent_harness.a`，运行时仅重编并链接策略脚本 `script.o`。内置主菜单入关定期重试与紫卡本体（`40..47`）核心损坏早停（Fail-Fast，支持按坐标增删，延迟 1 帧收齐终止 `post_zombies` 后自动退回主界面并保留单张事故截图）。
+- **统一运行配置与工作区归档（`config/run.example.toml`、`workspaces/`）**：支持 `--run-config <toml|json>` 与 `workspace.toml` 扩展（优先级：CLI > `--run-config` > `workspace.toml` > 默认值）；每次实跑自动归档 `run_config.json`、`telemetry.jsonl`、中文战报 `battle_report.md`、逐检查点 `hp_chunks.md` 与可选 PNG 事故截图。
 
 ### 语义诊断层（`diagnostics`）
 

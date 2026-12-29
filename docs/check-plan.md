@@ -5,7 +5,7 @@
 ```text
 avz-agent check-plan examples/pe10.json
 avz-agent check-plan examples/pe10.pvzt --chunks --waves 9,19,20
-avz-agent check-plan examples/pe10.pvzt --detail --waves 9
+avz-agent check-plan examples/pe10.pvzt --detail --waves 9 --pressure 0G --jitter-cs 2
 avz-agent check-plan examples/pe24.pvzt --waves 1%4 --no-filter
 avz-agent check-plan examples/pe24.json --json
 avz-agent check-plan plan.json --lineup CODE
@@ -13,7 +13,12 @@ avz-agent check-plan plan.json --lineup CODE
 
 ## 分波检查流程
 
-按「先大后小」的顺序检查。先从默认中文总结的 P0 硬伤和 P1 风险锁定目标波，再用 `--chunks --waves 9,19,20` 查看血量块，最后用 `--detail --waves 9` 核对单波坐标和资源时间轴。P2 提示阳光、存冰和换炮条件。零 P0 仍可能有漏炸风险。
+按「先大后小」的顺序检查。先从默认中文总结的 P0 硬伤、P1 风险与双端余量摘要锁定目标波，再用 `--chunks --waves 9,19,20` 查看血量块，最后用 `--detail --waves 9` 核对单波安全窗、坐标与资源时间轴。P2 提示阳光、存冰和换炮条件。零 P0 仍可能有漏炸或提前刷新风险。
+
+可选校验参数：
+
+- `--pressure <auto|nominal|GG|0G|00>`：选择波长双端推导情景（默认 `auto`，同时探测轻压提前刷新与超时延后；`nominal` 将省略的 `len_min`/`len_max` 固定为标称波长；`GG`/`0G`/`00` 按有无红白眼调整压力情景）。
+- `--jitter-cs <N>`：非负整数（默认 `0`），探测各操作在 `t - N`、`t + N` 与相邻资源复用压缩 `2N` 下的稳健性，名义通过但偏移失守时提示 P1 `FRAGILE_TIMING`。
 
 `--chunks` 和 `--detail` 默认展示全部波次。单用 `--waves` 自动展示血量块。选择器沿用轨道波头语法，可省略开头的 `w`，如 `4-8`、`w4~8`、`1~8,11~18`、`1%4`。重复波、计划外波号或非法选择器返回 2。
 
@@ -63,7 +68,7 @@ avz-agent plan convert plan.json --to pvzt --lineup CODE
 
 ## 紧凑轨道语法
 
-完整的 `.pvzt` 语法规则、波块选择器、操作符号大表、节奏模板与高频易错项统一维护于 [.pvzt 紧凑轨道编写指南](pvzt-guide.md)。下例与下一节的 JSON 计划等价，完整示例见 [PE10](../examples/pe10.pvzt) 和 [PE24](../examples/pe24.pvzt)。
+`.pvzt` 格式参考自 [BlueRoseMike/pvztools](https://github.com/BlueRoseMike/pvztools)（MIT 许可）并由本项目独立实现与扩展（强制效果轴、`len_min`/`len_max`、`temp_ice`、负时刻波前生效与 `cycle` 循环块）。完整语法、上游差异对比、操作符号大表、节奏模板与高频易错项统一维护于 [.pvzt 紧凑轨道编写指南](pvzt-guide.md)。下例与下一节的 JSON 计划等价，完整示例见 [PE10](../examples/pe10.pvzt) 和 [PE24](../examples/pe24.pvzt)。
 
 ```text
 scene: PE
@@ -101,13 +106,13 @@ PP 550 @ 25 8.2  # 第 2、5 行各一炮
 
 - `lineup` 接受紧凑码或旧版明文。命令行 `--lineup` 优先。可用 `scene` 限制场地。
 - `waves` 是一组互不重叠的波组。每组的 `waves` 可填单个波号或 `"1-8,11-18"`。合并后须连续，范围为 1 至 20。完整一轮总检查跨轮复用，片段默认只检查内部，`repeat: true` 可闭合片段。
-- 波组使用 `ops` 或 `cycle`。后者为多个 `{"ops": [...]}`，在每段连续波号内从第一步重新循环。步骤可覆盖组或全局的 `wavelength` 和 `zombies`。重复波、空循环、未用步骤、未知字段和重复 JSON 键均报错。
+- 波组使用 `ops` 或 `cycle`。后者为多个 `{"ops": [...]}`，在每段连续波号内从第一步重新循环。步骤可覆盖组或全局的 `wavelength`、`len_min`、`len_max` 与 `zombies`（须满足 `0 < len_min <= wavelength <= len_max`）。顶层可选 `temp_ice`（非负整数，白昼开局额外备好的临时存冰格数）。重复波、空循环、未用步骤、未知字段和重复 JSON 键均报错。
 - 可选 `zombies` 指定需防御的种类，默认取场地可用的全部建模种类。支持 `pole, zomboni, dancing, dolphin, football, garg, giga, digger`。伴舞与小鬼从母体推导。空数组只验资源。默认按高旗环境，不预测随机出怪。
 - `game_speed` 仅用于稳定性提示。`sun` 为可选初始阳光，未提供时仅累计支出。`slots` 表示各类卡可轮用的独立冷却槽数，默认各 1。检查器不替计划验证选卡组合。
 
 ## 操作字段
 
-`t` 为本波刷新后的生效时刻，取 0 至波长之间的整数。检查器自动反推发炮和用卡时刻，允许提前到上一波。坐标从 1 起，`rows` 会原序展开为多次操作，如 `[2,5,2,5]` 共耗四门炮。植物使用整数列，炮可用小数列。
+`t` 为相对本波刷新的生效时刻，取不大于波长的整数（支持波前负时刻 `t < 0`，仅作用于当时已在场僵尸）。检查器自动反推发炮和用卡时刻，允许提前到上一波。坐标从 1 起，`rows` 会原序展开为多次操作，如 `[2,5,2,5]` 共耗四门炮。植物使用整数列，炮可用小数列。
 
 | op | 参数与含义 |
 | --- | --- |
@@ -121,10 +126,11 @@ PP 550 @ 25 8.2  # 第 2、5 行各一炮
 
 ## 报告口径
 
-- `cob_timeline` 按全局发射时间排列，`ready_cs` 从发射起算。对每次发射向前找相隔炮数的那次发射，允许回溯多轮。`cob_reuse_margin` 是所有复用间隔减 3475 的最小值。屋顶按效果顺序预留炮并检查尾列轮换。陆路按有目标的 373 cs、水路按 378 cs 反推，不预测空行延迟。参见[轨道理论 §3](knowledge/03-orbit-and-rhythm-theory.md)。
-- `duration_cs` 只累计波长。炮与卡每跨一次完整的 w20 到下轮 w1，另加 `transition_cs = 599`。第 2 轮起首波倒计时初值为 600，首次递减后剩 599 cs。未叠加退场白字的 500 cs 或选卡等待。片段循环的过渡时间为 0。依据[出怪与刷新 §4.1](knowledge/02-spawning-refresh-and-board.md) 第 297、315、461 行，`GameConstants.h:L41`、`Board.cpp:L1233-1235,1954,5461,5486-5488`。
-- `card_ledger` 同样按实际时刻与槽数闭合。白昼冰核按 298 cs 提前量计咖啡与现种卡，夜间及樱辣按 100 cs。指定坐标时为空水格、屋顶格补算首次载体。阳光不含自然收入、运行时修补和存冰补货。不模拟弹坑、动态叠种或铲种合法性。
-- 存冰以睡眠寒冰菇（`0x0E`）为初始库存，另计操作明确指定的空存冰位。咖啡使用时必须有库存，冰生效时腾出位置。按 `slots.ice`（默认 1，双冰填 2）和每卡 5000 cs 冷却（`Plant.cpp:L39`）估算最快补货。双冰开局满位、w1 至 w3 未用冰且后续依赖补货时提示 P2 `ICE_STOCK_IDLE`。任一唤醒时刻供不应求，或重复周期内补冰及现种总量超过持续供给时，报 P1 `STORED_ICE_DEFICIT`。按总库存估算，未排定逐格补种或现种卡与补货的具体轮换。
+- `cob_timeline` 按全局发射时间排列，`ready_cs` 从发射起算，另附 `flight_cs` 区间与短波复验 `pessimistic_margin_cs`。轮内或片段冷却不足报 P0 `COB_CD`；完整轮跨 `w20 -> w1` 冷却不足单列 P0 `COB_CD_WRAP`，并给出可闭环的最小终波时长 `min_w20_len_cs`。屋顶按效果顺序预留炮并展开全部轮换相位；陆路安全窗另扣 `0..3 cs` 空行延迟。参见[轨道理论 §3](knowledge/03-orbit-and-rhythm-theory.md)与[IR 算法白皮书](algorithms/ir-and-envelope.md)。
+- `duration_cs` 只累计标称波长；每波另给出 `[min_len, max_len]`。左端短波触发冷却不足或操作跨波时，分别报 P1 `EARLY_REFRESH_COB_CD`、`EARLY_REFRESH_CARD_CD`、`EARLY_REFRESH_STORED_ICE_DEFICIT` 与 `EARLY_REFRESH_OVERRUN`；右端长波累积跨波触线时报 P1 `LATE_REFRESH_SMASH_LINE`。炮与卡每跨一次完整的 w20 到下轮 w1，另加 `transition_cs = 599`（依据 `GameConstants.h:L41`、`Board.cpp:L1233-1235,5461,5486`）。
+- `card_ledger` 同样按实际时刻与槽数闭合，并附 `pessimistic_margin_cs`。白昼冰核按 `298..299 cs` 提前量计咖啡与现种卡，夜间及樱辣按 `100 cs`。指定坐标时为空水格、屋顶格补算首次载体。阳光不含自然收入、运行时修补和存冰补货。
+- 存冰以开局睡眠寒冰菇（`0x0E`）加 `temp_ice` 为初始库存，结合现种冰用卡预留区间与 `slots.ice`（每卡 `5000 cs` 冷却，`Plant.cpp:L39`）估算最快补货。双冰开局满位、w1 至 w3 未用冰且后续依赖补货时提示 P2 `ICE_STOCK_IDLE`；供不应求或稳态速率超限时报 P1 `STORED_ICE_DEFICIT`。
+- `waves[].windows` 给出各核心操作的双边安全窗 `[t_min, t_max]` 及左右余量 `left_margin_cs` / `right_margin_cs`；原生延迟超窗报 P1 `ACTIVATION_DELAY`，启用 `--jitter-cs` 时对两端及 `2N` 复用余量不足者报 P1 `FRAGILE_TIMING`。
 
 ### 坐标与命中
 
@@ -137,11 +143,12 @@ PP 550 @ 25 8.2  # 第 2、5 行各一炮
 
 ### 收尾分级
 
-巨人按行累积灰烬伤害，`ending.damage` 计可能命中，`guaranteed` 只计全区间命中，各自计至首次致死。跨波残血取上下界，达到可能致死后仍检查首次接触风险。第 9、19、20 波新生巨人按静态体检 `analyze_combat` 的陆路 `io_level` 分级。
+巨人按行累积灰烬伤害，`ending.damage` 计可能命中，`guaranteed` 只计全区间命中，各自计至首次致死。第 9、19、20 波新生巨人结合单怪自然输出模型给出 `natural_damage`（无滞留保守下界）与 `sustained_damage`（接触线持续拖延估计）：
 
-- 可能伤害不足且 IO 为 0 时，报 P0 `ENDING_DAMAGE`。
-- 可能伤害不足且 IO 至少为 1 时，报 P1 `ENDING_NATURAL_OUTPUT`，列出 IO 和需自然输出补足的 HP。仍须核对垫材与拖延时间，静态 IO 不保证实战击杀。
+- 灰烬与 `sustained_damage` 合计不足且 `io_level == 0` 时，报 P0 `ENDING_DAMAGE`。
+- 灰烬不足但 `io_level >= 1` 或 `sustained_damage` 可补足缺口时，报 P1 `ENDING_NATURAL_OUTPUT`，提示核对拖延与索敌。
 - 仅全覆盖伤害不足时，报 P1 `ENDING_PARTIAL`。
+- 第 20 波若 `guaranteed + natural_damage < HP` 且无显式 `ending_cleanup` 收尾炮，另报 P1 `W20_MANUAL_ENDING`。
 
 ## 回归计划
 

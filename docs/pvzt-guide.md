@@ -1,6 +1,20 @@
 # `.pvzt` 紧凑轨道编写指南
 
-本文档面向策略作者与 LLM 智能体，提供 `.pvzt` 效果轴计划的速查语法、常见节奏模板、易错项对照与 CLI 闭环命令。离线推演规则与物理判定口径详见 [docs/check-plan.md](check-plan.md)；轨道理论记法与 `.pvzt` 词法、中英术语及 `AvZ2` 符号的四向对照见 [docs/knowledge/00-glossary.md](knowledge/00-glossary.md)。
+本文档面向策略作者与 LLM 智能体，提供 `.pvzt` 效果轴计划的速查语法、常见节奏模板、易错项对照与 CLI 闭环命令。离线推演规则与物理判定口径详见 [docs/check-plan.md](check-plan.md) 与 [IR 与闭式解析包络算法白皮书](algorithms/ir-and-envelope.md)；轨道理论记法与 `.pvzt` 词法、中英术语及 `AvZ2` 符号的四向对照见 [docs/knowledge/00-glossary.md](knowledge/00-glossary.md)。
+
+## 上游渊源与本项目扩展
+
+`.pvzt` 轨道格式的基础风格参考自上游开源项目 [BlueRoseMike/pvztools](https://github.com/BlueRoseMike/pvztools)（MIT 许可，详见其 [track-format.md](https://github.com/BlueRoseMike/pvztools/blob/main/docs/track-format.md) 第 4 节）。本项目独立实现了 `.pvzt` 解析与导出引擎，未引入上游代码或运行时依赖。
+
+为服务于离线闭式物理推演、双端悲观边界校验与 `AvZ2` 骨架生成，本项目在上游基础轨道语法之上作出了以下明确扩展与约束：
+
+| 维度 | 上游 `pvztools` 基础设计 | 本项目扩展与校验约束 |
+| :--- | :--- | :--- |
+| 时间基准 | 面向轨道描述与执行调度 | 强制全篇采用相对刷新的**效果轴**（`timing: effect`），支持波前负时刻（`t < 0`），自动反推炮弹飞行与咖啡提前量 |
+| 头部字段 | 基础元数据与节奏说明 | 兼容忽略上游常见说明键（`rhythm`、`dialect`、`cards`、`protect`）；新增 `len_min` / `len_max`、`temp_ice`、`slots`、`sun`、`game_speed`、`repeat` |
+| 波头与循环 | 按波段与波次组织操作 | 扩展步进选择器（`w1~7%3`）、`cycle` 多步循环块及波级/步骤级 `len_min` / `len_max` / `zombies` 覆盖 |
+| 专用操作扩展 | 炮击、种植、铲除基础动作 | 扩展白昼存冰 `I*`、消珊瑚 `CORAL`/`CORAL*`/`CORAL:cob`、带目标过滤的收尾炮 `E[targets]`、条件垫材 `C!`/`W!`、定时铲除窗 `C T1~T2` 与同刻/相对串联 `&` / `+N` |
+| 往返守恒 | 语法校验与格式转换 | `plan convert` 与 `WavePlan` IR 内置往返一致性断言，确保 `.pvzt` 与 JSON 互转不丢操作 |
 
 ## 核心约定
 

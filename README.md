@@ -13,6 +13,15 @@
 > [!IMPORTANT]
 > 当前暂未实现 AI 自迭代布阵或解阵。工具与知识侧仅支持在用户给出明确阵解思路后，由 AI 辅助编写、检查与实测 `AvZ2` 脚本。
 
+## 核心工具一览
+
+| 阶段 | 命令入口 | 核心能力 |
+| :--- | :--- | :--- |
+| 阵型解析与体检 | `avz-agent lineup` / `analyze` | RFC 1437 阵型码无损编解码、后场/蹦极/小鬼/矿工几何审计与单怪自然输出评估 |
+| 离线计划推演 | `avz-agent check-plan` / `plan convert` | 兼容扩展版 `.pvzt` 与 JSON 往返转换；支持双端波长压力情景（`--pressure`）、操作双边安全窗、微延迟抖动探测（`--jitter-cs`）与推演态血量块 |
+| 骨架生成与防膨胀检查 | `avz-agent gen-script` / `check-script` | 单向生成三层结构纯净 `AvZ2` C++20 骨架；离线拦截语法/API 红线、P2 代码膨胀预警及可选 32 位 Clang 语法预检 |
+| 真机闭环与早停诊断 | `avz-agent run` / `diagnose` | 支持统一配置 `--run-config`（`.toml`/`.json`）、首轮阳光与卡冷注入、紫卡核心损坏早停（Fail-Fast）、帧内血量块聚类与中文战报归档 |
+
 ## 零基础快速上手
 
 离线模块仅依赖 Python 3.11+ 标准库。无需安装游戏本体，即可体验全部静态分析与脚本校验功能。
@@ -30,13 +39,13 @@
    ```powershell
    $code = avz-agent lineup encode "0,2c 2 3 1 0 0,2a 3 7 1 0 0,10 3 7 0 0 0"
    avz-agent analyze $code
-   avz-agent check-plan examples/pe10.pvzt
+   avz-agent check-plan examples/pe10.pvzt --pressure auto --jitter-cs 2
    avz-agent check-plan examples/pe10.pvzt --waves 9,19,20
    avz-agent gen-script examples/pe10.pvzt --output demo_pe10.cpp
    avz-agent check-script demo_pe10.cpp --no-compile
    ```
 
-4. **接入 AI 与真机跑局**（可选）：在 IDE中加载 [skills/avz2-copilot/](skills/avz2-copilot/SKILL.md) 技能，按需同步依赖、填写本机路径并启动工作区运行。
+4. **接入 AI 与真机跑局**（可选）：在 IDE 中加载 [skills/avz2-copilot/](skills/avz2-copilot/SKILL.md) 技能，按需同步依赖、填写本机路径并启动工作区运行（亦可直接通过 `--run-config` 传入 [config/run.example.toml](config/run.example.toml) 格式配置文件）。
 
    ```powershell
    avz-agent deps sync --profile runtime
@@ -44,7 +53,7 @@
    # 编辑 config/local.toml，填入游戏与 llvm-mingw 路径后执行自检
    avz-agent doctor
    avz-agent init-workspace demo --lineup $code
-   # 在 workspaces/demo/script.cpp 补全策略代码后执行真机跑局
+   # 在 workspaces/demo/script.cpp 补全策略代码后执行真机跑局（默认开启紫卡核心损坏早停）
    avz-agent run --workspace workspaces/demo --capture-incidents
    ```
 
@@ -75,5 +84,5 @@
 ## 许可与致谢
 
 - 版权所有 (C) 2026 AgentsVsZombies contributors。本程序依据 GNU 通用公共许可证第 3 版分发，许可全文见 [LICENSE](LICENSE)，SPDX（软件包数据交换）标识为 `GPL-3.0-only`。
-- 本项目与 [AsmVsZombies](https://github.com/vector-wlc/AsmVsZombies) 无官方隶属关系，链接或引用第三方组件时适用各自原始许可，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- 本项目与 [AsmVsZombies](https://github.com/vector-wlc/AsmVsZombies) 无官方隶属关系；`.pvzt` 紧凑轨道语法设计参考自 [BlueRoseMike/pvztools](https://github.com/BlueRoseMike/pvztools)（MIT 许可，独立实现并扩展）。链接或引用第三方组件时适用各自原始许可，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - 仓库不包含商业游戏本体及任何第三方可执行二进制文件。
