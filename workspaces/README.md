@@ -7,7 +7,7 @@
 ```text
 workspaces/<name>/
 ├── workspace.toml
-├── plan.json
+├── plan.pvzt
 ├── script.cpp
 ├── report.md
 └── runs/
@@ -22,7 +22,7 @@ workspaces/<name>/
 | 文件 | 用途 |
 | --- | --- |
 | `workspace.toml` | `name` 为实验名，`lineup` 为阵型码或明文，`scene` 与阵型一致。默认 `rounds = 3`、`speed = 3.0` |
-| `plan.json` | 可选的[效果轴计划](../docs/check-plan.md)，由策略作者提供 |
+| `plan.pvzt` / `plan.json` | 可选的[效果轴计划](../docs/pvzt-guide.md)，推荐紧凑 `.pvzt` 格式，可先 `check-plan` 再用 `gen-script` 生成 `script.cpp` 骨架 |
 | `script.cpp` | 初始化生成纯 AvZ2 的空 `AScript()`。实跑前补充选卡和策略 |
 | `report.md` | 初始内容为 `analyze` 阵型体检结果，供后续记录实验结论。归档时保留人工修改 |
 | `runs/*/run_config.json` | 本次实际配置，含命令行覆盖项和采样规则 |

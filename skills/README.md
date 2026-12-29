@@ -2,7 +2,7 @@
 
 本目录存放 **AgentsVsZombies** 面向多种 IDE（集成开发环境）与编程智能体的开源技能包。当前提供：
 
-- [`avz2-copilot/SKILL.md`](avz2-copilot/SKILL.md)：辅助人类编写、校验与真机测试纯净 `AvZ2` C++20 阵解脚本，严格遵循「人类主导设计、智能体协同落实」边界与五步协作流。
+- [`avz2-copilot/SKILL.md`](avz2-copilot/SKILL.md)：辅助人类完成 `.pvzt` 轨道计划编排、先大后小推演（摘要与分波血量块）、`gen-script` 原生 `AvZ2` C++20 骨架生成、静态与编译校验及真机跑局，严格遵循「人类主导设计、智能体协同落实」边界与五步协作流。
 
 ## 前置准备
 
@@ -27,7 +27,7 @@
 | 工具 | 接入方式 | 触发说明 |
 | :--- | :--- | :--- |
 | Antigravity | 将 `skills/avz2-copilot` 目录复制或链接至用户级技能目录（例如 `~/.gemini/antigravity/skills/avz2-copilot`）或工作区 `.agents/skills/avz2-copilot` | 在本项目内讨论 `AvZ2` 脚本编写、校验或压测时自动按 `description` 触发 |
-| Cursor | 在工作区创建规则文件（`.cursor/rules/avz2-copilot.mdc`），引用或粘贴 `skills/avz2-copilot/SKILL.md` 正文，或在对话中直接 `@skills/avz2-copilot/SKILL.md` | 打开本仓库编辑 `scripts/*.cpp` 或 `plan.json` 时生效 |
+| Cursor | 在工作区创建规则文件（`.cursor/rules/avz2-copilot.mdc`），引用或粘贴 `skills/avz2-copilot/SKILL.md` 正文，或在对话中直接 `@skills/avz2-copilot/SKILL.md` | 打开本仓库编辑 `scripts/*.cpp` 或 `*.pvzt`/`plan.json` 时生效 |
 | Claude Code | 将 `skills/avz2-copilot` 复制或链接至用户级 `~/.claude/skills/avz2-copilot` 或仓库级 `.claude/skills/avz2-copilot` | 通过技能描述自动触发，亦可直接引用 `SKILL.md` |
 | Codex | 将 `skills/avz2-copilot` 复制或链接至用户级 `~/.codex/skills/avz2-copilot` 或仓库级 `.agents/skills/avz2-copilot` | 在任务涉及 `AvZ2` 脚本、`check-plan` 或 `check-script` 时自动发现并加载 |
 

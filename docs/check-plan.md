@@ -61,7 +61,7 @@ python -m agents_vs_zombies plan convert plan.json --to pvzt --lineup CODE
 
 ## 紧凑轨道语法
 
-下例与下一节的 JSON 计划等价。完整示例见 [PE10](../examples/pe10.pvzt) 和 [PE24](../examples/pe24.pvzt)。
+速查模板与常见易错项见 [.pvzt 紧凑轨道编写指南](pvzt-guide.md)。下例与下一节的 JSON 计划等价，完整示例见 [PE10](../examples/pe10.pvzt) 和 [PE24](../examples/pe24.pvzt)。
 
 ```text
 scene: PE
