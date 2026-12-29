@@ -151,6 +151,8 @@ avz-agent gen-script <plan.pvzt> --output scripts/<name>.cpp
 | 单类植物铲除 | 显式传 `ARemovePlant(r, c, std::vector<int>{TYPE})` | 裸传 `{TYPE}` 绑定 `int` 重载并触发兜底误铲护套或基底 |
 | 空水格可种性 | 先判 `AGetPlantPtr(r, c, ALILY_PAD)`；无睡莲时先查 `AAsm::GetPlantRejectType(ALILY_PAD, r - 1, c - 1)` | 对空水格直接查询 `ADOOM_SHROOM` 等植物（恒返回拒绝） |
 | 坐标与波次基准 | `ACard`/`ARemovePlant`/`aCobManager`/`ANowWave()` 用 1 起；`GetPlantRejectType`/`Row()`/`Col()`/`AtWave()`/`AGetCardIndex()` 用 0 起 | 混用 0 起与 1 起下标导致错格或错波 |
+| 续档初始化位置 | 在 `AScript()` 顶层的 `ASelectCards(...)` 之后调用 `aCobManager.SetList(...)` 或 `aCobManager.AutoSetList()`，并按需启动 `aIceFiller.Start(...)`。若存冰器需等待入场，续档时应在 `ANowWave() > 1` 分支立即启动 | 仅连接到「第 1 波负时刻」`ATime(1, -599)`，导致 `--resume-save` 从 `w2` 起续档时跳过初始化 |
+| 旗帜前波次收尾守卫 | `w9`、`w19` 收尾时，若 `ANowWave() != w` 或 `HugeWaveCountdown() > 0` 则退出 | 禁止用 `RefreshCountdown() <= 200` 判断切波。「等待清场」期间普通倒计时停在 `1`，会导致收尾提前退出 |
 | 旗帜波樱桃守卫 | `w10` 智能樱桃须先判定 `ANowWave() == 10` | 提前刷新后误炸樱桃浪费卡片与阳光 |
 | 关底矿工过滤 | 后场忧郁菇已覆盖时，收尾补炮判断须过滤 `ADIGGER_ZOMBIE` | 将后场可自清的矿工误判为需补炮目标 |
 | 场地专属约束 | 夜间场地（`NE`、`FE`、`ME`）禁用 `aIceFiller.Start()`；屋顶（`RE`、`ME`）统一调用 `RoofFire`（提前 `387 cs` 预约） | 夜场调白昼存冰器报错，或屋顶用陆路 `Fire` 错算飞行时间 |
@@ -182,7 +184,8 @@ avz-agent run --script scripts/<name>.cpp --lineup <CODE> --rounds 3 --speed 3
 
 - 倍速推荐 **`3` 至 `5`**（对应 `3×`–`5×` 稳定区间）；明确提醒**不要使用 `8`**（长时间多轮压测易出现帧调度与状态同步不稳定）
 - 若用户尚未配置本机外部路径，提示先参照 `config/local.example.toml` 创建 `config/local.toml`，再执行 `avz-agent doctor` 核验环境
-- 实测出现偏离或崩盘时，结合 `battle_report.md`、`hp_chunks.md` 与 `incidents/*.png` 定位根因，回到步骤 2 或步骤 3 给出可选方案，经用户确认后再继续修改
+- 实测出现战败、漏炸或刷新异常时，须先按 `battle_report.md` 标注的行号区间（`L{start}-L{end}`）读取 `hp_chunks.md` 中对应的血量块明细，再结合事故截图（`incidents/*.png`）归因。不得跳过血量块明细，凭猜测修改脚本。
+- 实测结果偏离预期时，回到步骤 2 或步骤 3 给出可选方案，经用户确认后再继续修改
 - 默认开启 `checkpoint_mode = "on_loss"` 与 `checkpoint_window = 5`，战败时自动在 `runs/<ts>/checkpoints/` 归档最近 5 波快照并在战报末尾生成复现命令；修改脚本后可直接用 `--resume-save <path.dat>` 跳过前序波次并继续向后验证多轮稳定性：
   - 需复现第 `W` 波的**负时刻预判操作**或跨波节奏时，选用第 `W-1` 或 `W-2` 波快照；
   - 需锁定第 `W` 波已刷出的僵尸分布并调试正时刻应急操作时，直接选用第 `W` 波快照。

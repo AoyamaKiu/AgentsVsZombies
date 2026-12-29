@@ -5,6 +5,7 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import re
 import struct
 import subprocess
 import tempfile
@@ -300,6 +301,138 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(len(probe([head, *main])["chunks"]), 2)
         # IO 0 with enough remaining damage also qualifies.
         self.assertEqual(len(probe([head, *main], REAR)["chunks"]), 1)
+
+
+class ReportLocationTests(unittest.TestCase):
+    def assert_locations(self, battle, hp, expected):
+        lines = hp.splitlines()
+        # Derive section bounds from the actual Markdown, excluding blank separators.
+        sections = {}
+        for start, title in enumerate(lines, 1):
+            if not title.startswith("### "):
+                continue
+            end = start
+            while end < len(lines) and not lines[end].startswith("##"):
+                end += 1
+            while not lines[end - 1]:
+                end -= 1
+            sections[title] = (start, end)
+
+        matches = re.findall(r"^(.+?)（详见 hp_chunks\.md L(\d+)-L(\d+)）$", battle, re.M)
+        self.assertEqual(len(matches), len(expected))
+        self.assertEqual(len(matches), battle.count("hp_chunks.md L"))
+        for (summary, first, last), (marker, heading) in zip(matches, expected, strict=True):
+            start, end = int(first), int(last)
+            with self.subTest(summary=summary):
+                self.assertIn(marker, summary)
+                self.assertTrue(1 <= start <= end <= len(lines))
+                self.assertTrue(lines[start - 1].startswith("### " + heading), lines[start - 1])
+                self.assertEqual((start, end), sections[lines[start - 1]])
+        return sections
+
+    def test_event_and_impact_locations_across_rounds(self):
+        def missed(base):
+            return [zombie(base + i, hp) for i, hp in enumerate([2400, 2410, 6000, 2350])]
+
+        hit = event("anomaly", 11, kind="plant_damaged", row=1, col=2, layer="core",
+                    plant_id=5, damage=4, zombies=[])
+        loss = event("anomaly", 16, kind="plant_lost", row=1, col=2, layer="core", zombies=[])
+        detail = dict(wave=2, clock=16, row=1, col=2, plant_type=42)
+        report = analyze_events([
+            dict(event("extra_probe", 5, label="开场", zombies=[]), wave=1),
+            event("wave_refresh", 10, previous_wave=1, trigger_mode="timeout", actual_len_cs=2600, zombies=[]),
+            hit, impact(7, 12, 9, [], missed(0)),
+            event("extra_probe", 12, label="落点", zombies=missed(10)),
+            dict(hit, clock=13), dict(hit, clock=14, zombies=[zombie(30)]),
+            event("anomaly", 15, kind="avz_error", message="无快照"),
+            dict(loss, layer="armor"), loss,
+            event("round_end", 17, result="loss", loss_reason="core_lost", loss_detail=detail),
+            dict(event("wave_refresh", 12, previous_wave=1, trigger_mode="hp", actual_len_cs=2600,
+                       zombies=[]), round_index=2),
+            dict(event("extra_probe", 20, label="未知波", zombies=[]), wave=None, round_index=2),
+            dict(event("round_end", 17, result="loss", loss_reason="core_lost", loss_detail=detail),
+                 round_index=3),
+        ])
+        report.warnings.append("第一行\n第二行")
+        before = report.to_json()
+        battle = format_battle_report_zh(report)
+        hp = format_hp_chunks_report_zh(report)
+        self.assertEqual(report.to_json(), before)
+        self.assertTrue(hp.startswith(battle + "\n\n---\n"))
+        self.assertEqual(battle.count("（plant_damaged）"), 1)
+        self.assertIn("无快照\n", battle)
+        core = "w2 / 16 cs · @异常 plant_lost 1-2 核心"
+        probe = "w2 / 12 cs · @探针 落点"
+        sections = self.assert_locations(battle, hp, [
+            ("- 战败：核心损坏早停", core),
+            ("探针 开场", "w1 / 5 cs · @探针 开场"),
+            ("超时刷新", "w2 / 10 cs · @刷新 w1->w2"),
+            ("11 cs 1-2 核心受损", "w2 / 14 cs · @异常 plant_damaged 1-2 核心（合并 3 次"),
+            ("探针 落点", probe),
+            ("护甲损失", "w2 / 16 cs · @异常 plant_lost 1-2 护甲"),
+            ("核心损失", core),
+            ("操作 [7] 疑似漏炸", "w2 / 12 cs · @生效 炮#7"),
+            ("12 cs 疑似漏炸", probe),
+            ("长波", "w2 / 12 cs · @刷新 w1->w2"),
+            ("探针 未知波", "w? / 20 cs · @探针 未知波"),
+        ])
+        a, b = sections["### w1 / 5 cs · @探针 开场"]
+        c, _ = sections["### w2 / 10 cs · @刷新 w1->w2"]
+        _, d = sections["### " + core]
+        e, f = sections["### w2 / 12 cs · @刷新 w1->w2"]
+        prefix = "- 血量块明细索引（hp_chunks.md）："
+        rounds = battle.split("\n## 第 ")[1:]
+        self.assertTrue(rounds[0].rstrip().endswith(prefix + f"w1 L{a}-L{b} | w2 L{c}-L{d}"))
+        self.assertTrue(rounds[1].rstrip().endswith(prefix + f"w2 L{e}-L{f}"))
+        self.assertNotIn(prefix, rounds[2])
+        self.assertEqual(battle.count(prefix), 2)
+
+    def test_wave_index_uses_snapshot_metadata_and_skips_unknown_waves(self):
+        events = [
+            dict(impact(1, 10, 7, [], []), wave=10),
+            impact(2, 20, 8, [], []),
+            dict(impact(3, 10, 7, [], []), round_index=2, wave=None),
+        ]
+        report = analyze_events(events)
+        battle = format_battle_report_zh(report)
+        hp = format_hp_chunks_report_zh(report)
+        sections = self.assert_locations(battle, hp, [])
+        self.assertEqual(len(sections), 3)
+        (a, b), (c, d), _ = sections.values()
+        indexes = [line for line in battle.splitlines() if line.startswith("- 血量块明细索引")]
+        self.assertEqual(indexes, [f"- 血量块明细索引（hp_chunks.md）：w2 L{c}-L{d} | w10 L{a}-L{b}"])
+
+    def test_archived_locations_after_image_conversion_and_checkpoint_appendix(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            incidents = root / "截图"
+            incidents.mkdir()
+            image = incidents / "现场.bmp"
+            image.write_bytes(bmp())
+            saves = root / "saves"
+            saves.mkdir()
+            (saves / "r1_w2.dat").write_bytes(b"fixture")
+            config = root / "run_config.json"
+            config.write_text("{}", encoding="utf-8")
+            telemetry = root / "telemetry.jsonl"
+            events = [event("incident_capture", 1, ok=True, bmp_path=str(image)),
+                      event("extra_probe", 2, label="复盘", zombies=[zombie(1)]),
+                      event("anomaly", 3, kind="avz_error", message="日志", zombies=[])]
+            telemetry.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+            report = analyze_telemetry(telemetry)
+            battle = format_battle_report_zh(report)
+            hp = format_hp_chunks_report_zh(report)
+            run = archive_run(root, config, telemetry, battle, incidents, hp, saves)
+            archived = (run / "battle_report.md").read_text(encoding="utf-8")
+            chunks = (run / "hp_chunks.md").read_text(encoding="utf-8")
+            self.assertIn("## 复现快照", archived)
+            self.assertIn("incidents/现场.png", archived)
+            self.assertEqual(chunks, hp.replace(str(image), "incidents/现场.png"))
+            self.assertTrue(chunks.startswith(archived.split("\n\n## 复现快照")[0] + "\n\n---\n"))
+            self.assert_locations(archived, chunks, [
+                ("探针 复盘", "w2 / 2 cs · @探针 复盘"),
+                ("AvZ 错误", "w2 / 3 cs · @异常 avz_error"),
+            ])
 
 
 class TimelineTests(unittest.TestCase):

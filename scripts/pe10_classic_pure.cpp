@@ -124,7 +124,7 @@ static ACoroutine EndingCleanup(int wave, bool checkRefresh, int maxPairs)
         co_await [wave, checkRefresh] {
             auto* mainObj = AGetMainObject();
             if (checkRefresh && mainObj &&
-                (mainObj->Wave() != wave || mainObj->RefreshCountdown() <= 200)) {
+                (ANowWave() != wave || mainObj->HugeWaveCountdown() > 0)) {
                 return true;
             }
             return !HasNonMinerThreat() || CountReadyCobs() >= 2;
@@ -132,7 +132,7 @@ static ACoroutine EndingCleanup(int wave, bool checkRefresh, int maxPairs)
 
         auto* mainObj = AGetMainObject();
         if (checkRefresh && mainObj &&
-            (mainObj->Wave() != wave || mainObj->RefreshCountdown() <= 200)) {
+            (ANowWave() != wave || mainObj->HugeWaveCountdown() > 0)) {
             co_return;
         }
         if (!HasNonMinerThreat()) {
@@ -201,9 +201,11 @@ void AScript()
         });
     }
 
-    // 开局首帧初始化炮表、自动收集、巨人应急垫材、冷却期补炮与海豚临时防线
+    // 中途续档时首波连接已过，炮表须在选卡后直接初始化。
+    aCobManager.AutoSetList();
+
+    // 开局首帧初始化自动收集、巨人应急垫材、冷却期补炮与海豚临时防线
     AConnect(ATime(1, -599), [hasGiants, needCobRepair] {
-        aCobManager.AutoSetList();
         aItemCollector.Start();
 
         // 先停止可能残留的辅助线程，确保跨选卡可重入

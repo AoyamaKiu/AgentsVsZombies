@@ -56,6 +56,20 @@ _CLANG_DIAG_RE = re.compile(
 )
 _CPP_RAW_PREFIX_RE = re.compile(r'(?:u8|u|U|L)?R"([^()\s\\]{0,16})\(')
 
+# AvZ2 skips connections before the starting time and uses a separate pre-flag countdown.
+# https://github.com/vector-wlc/AsmVsZombies/blob/aa6be5262e8d5641f6b3320a577a9bd4e13ffa94/src/avz_time_queue.cpp#L10-L19
+# https://github.com/vector-wlc/AsmVsZombies/blob/aa6be5262e8d5641f6b3320a577a9bd4e13ffa94/src/avz_time_queue.cpp#L51-L59
+_TIMED_CONNECT_RE = re.compile(
+    r"\bA?Connect\s*(?P<open>\()\s*(?:ATime\s*\(\s*)?(?P<wave>\w+)\s*,\s*"
+)
+_NEGATIVE_TIME_RE = re.compile(r"-\s*(?:[1-9]\d*|[A-Za-z_]\w*)\s*[,)]")
+_RESUME_INIT_RE = re.compile(r"\b(?:aIceFiller\s*\.\s*Start|aCobManager\s*\.\s*(?:AutoSetList|SetList))\s*\(")
+_REFRESH_LIMIT_RE = re.compile(r"\bRefreshCountdown\s*\(\s*\)\s*<=?\s*200(?=\s*(?:[);,&|?:]|$))")
+_FLAG_LOOP_RE = re.compile(r":\s*\{\s*(?:9\s*,\s*19|19\s*,\s*9)\s*,?\s*\}\s*$")
+_WAVE_EXPR = r"\b(?:w|wave|(?:ANowWave|Wave)\s*\(\s*\))"
+_FLAG_TEST_RE = re.compile(_WAVE_EXPR + r"\s*==\s*(?:9|19)\b")
+_FLAG_EXIT_RE = re.compile(_WAVE_EXPR + r"\s*!=\s*(?:9|19)\s*\|\|")
+
 # Soft maintainability thresholds (non-blocking P2 advisories).
 _MAX_ZOMBIE_SCAN_LOOPS = 5
 _MAX_COROUTINE_LAUNCHES = 5
@@ -514,8 +528,8 @@ def _check_pool_reject_type(code: str, orig_lines: Sequence[str], findings: list
         )
 
 
-def _co_await_statement_end(code: str, start: int) -> int:
-    """Return index of terminating top-level ';' for a co_await expression."""
+def _statement_end(code: str, start: int) -> int:
+    """Return the index of the terminating top-level semicolon."""
     paren = brace = bracket = 0
     for i in range(start, len(code)):
         ch = code[i]
@@ -534,6 +548,70 @@ def _co_await_statement_end(code: str, start: int) -> int:
         elif ch == ";" and paren == 0 and brace == 0 and bracket == 0:
             return i
     return len(code)
+
+
+def _pre_flag_blocks(code: str):
+    """Limit wave context to the associated loop or conditional, including unbraced bodies."""
+    for match in re.finditer(r"\b(for|if)\s*\(", code):
+        end = _find_matching(code, match.end() - 1, "(", ")")
+        if end == -1:
+            continue
+        condition = code[match.end():end]
+        if match[1] == "for":
+            if not _FLAG_LOOP_RE.search(condition):
+                continue
+        elif not _FLAG_TEST_RE.search(condition):
+            # In "wave != 9 || ...", only the right operand is specific to wave 9.
+            if guard := _FLAG_EXIT_RE.search(condition):
+                yield match.end() + guard.end(), end
+            continue
+        body = end + 1
+        while body < len(code) and code[body].isspace():
+            body += 1
+        if code.startswith("{", body):
+            yield match.start(), _find_matching(code, body, "{", "}")
+        else:
+            yield match.start(), _statement_end(code, body)
+
+
+def _check_wave_connections(code: str, orig_lines: Sequence[str], findings: list[ScriptFinding]) -> None:
+    initializers = list(_RESUME_INIT_RE.finditer(code))
+    countdowns = list(_REFRESH_LIMIT_RE.finditer(code))
+    if not initializers and not countdowns:
+        return
+
+    # A nested timed connection has its own wave, even inside a pre-flag callback.
+    connections = []
+    for match in _TIMED_CONNECT_RE.finditer(code):
+        end = _find_matching(code, match.start("open"), "(", ")")
+        if end != -1:
+            connections.append((match, end))
+
+    def enclosing_call(pos):
+        return next((m for m, end in reversed(connections) if m.end() <= pos < end), None)
+
+    def advise(pos, rule, message):
+        line, col = _offset_to_line_col(code, pos)
+        findings.append(ScriptFinding("P1", rule, message, line, col, _line_snippet(orig_lines, line)))
+
+    for init in initializers:
+        call = enclosing_call(init.start())
+        if call and call["wave"] == "1" and _NEGATIVE_TIME_RE.match(code, call.end()):
+            advise(init.start(), "resume_init_in_w1_connect",
+                   "使用 --resume-save 从 w2 或后续波次续档时会跳过首波负时刻的初始化。"
+                   "建议移至 AScript() 顶层的 ASelectCards(...) 之后，或在续档时立即初始化。")
+
+    blocks = list(_pre_flag_blocks(code)) if countdowns else []
+    for countdown in countdowns:
+        call = enclosing_call(countdown.start())
+        if call and call["wave"].isdigit():
+            pre_flag = call["wave"] in ("9", "19")
+        else:
+            pre_flag = any(start <= countdown.start() < end for start, end in blocks)
+        if pre_flag:
+            advise(countdown.start(), "flag_prewave_refresh_countdown",
+                   "w9/w19 等待清场时 RefreshCountdown() 停在 1，收尾会提前退出。"
+                   "请改判 HugeWaveCountdown() > 0，并保留 ANowWave() != w 守卫。")
 
 
 def _check_anti_bloat(code: str, orig_lines: Sequence[str], findings: list[ScriptFinding]) -> None:
@@ -574,7 +652,7 @@ def _check_anti_bloat(code: str, orig_lines: Sequence[str], findings: list[Scrip
 
     cob_wait_hits: list[tuple[int, int]] = []
     for match in _CO_AWAIT_RE.finditer(code):
-        end = _co_await_statement_end(code, match.end())
+        end = _statement_end(code, match.end())
         span = code[match.end() : end]
         if _COB_RECOVER_RE.search(span):
             cob_wait_hits.append(_offset_to_line_col(code, match.start()))
@@ -618,6 +696,7 @@ def run_static_checks(source: str) -> list[ScriptFinding]:
     _check_harness_decoupling(code, orig_lines, findings)
     _check_avz1_legacy(code, orig_lines, findings)
     _check_pool_reject_type(code, orig_lines, findings)
+    _check_wave_connections(code, orig_lines, findings)
     _check_anti_bloat(code, orig_lines, findings)
     return findings
 

@@ -89,6 +89,7 @@ avz-agent run --workspace workspaces/demo --resume-save "$run/checkpoints/$lates
 ```
 
 - **快照选点取舍**：选用第 `W` 波快照时，该波已刷出的僵尸分布固定，适合调试正时刻应急操作；选用第 `W-1` 或 `W-2` 波快照时，可完整经过第 `W` 波的负时刻预判窗口。
+- **续档脚本初始化**：使用 `--resume-save` 从 `w2` 或后续波次续档时，AvZ2 会[跳过早于续档起点的连接](https://github.com/vector-wlc/AsmVsZombies/blob/aa6be5262e8d5641f6b3320a577a9bd4e13ffa94/src/avz_time_queue.cpp#L51-L59)。不要仅在「第 1 波负时刻」的 `AConnect(ATime(1, -599), ...)` 中调用 `aCobManager.AutoSetList()`、`aCobManager.SetList(...)` 或 `aIceFiller.Start(...)`。可在 `AScript()` 顶层的 `ASelectCards(...)` 之后直接初始化。若存冰器需等待[入场后的卡槽索引](https://github.com/vector-wlc/AsmVsZombies/blob/aa6be5262e8d5641f6b3320a577a9bd4e13ffa94/src/avz_smart.cpp#L75-L84)，则在 `ANowWave() > 1` 时立即启动，正常开局时再连接到 `ATime(1, -599)`。
 - **首轮现场保护**：复现投放前首次覆盖槽位会保留 `.bak.orig` 冷备份。当前轮计入 `rounds`，脚手架保留阵型、阳光、卡槽冷却、玉米炮冷却与当前出怪，不覆写现场；倍速、显式开启的无限阳光、自动收集、早停监控与策略脚本照常运行。第二轮起恢复常规跨轮设置。
 
 ## 核心损坏早停

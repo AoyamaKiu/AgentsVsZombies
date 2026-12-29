@@ -203,7 +203,7 @@ void SchedulePreFlagClosing(int wave) {
             if (mainObj == nullptr || ANowWave() != wave) {
                 co_return;
             }
-            if (mainObj->RefreshCountdown() <= 200 || !HasAliveThreat()) {
+            if (mainObj->HugeWaveCountdown() > 0 || !HasAliveThreat()) {
                 co_return;
             }
             float upperCol = 8.8f;
@@ -393,16 +393,20 @@ void AScript() {
         ASQUASH,         // 倭瓜（紧急补杀备用）
     });
 
-    // Initialize cob queue, primary ice slot, pumpkin maintenance, and item
-    // collection on the very first fight frame (after the external harness
-    // has placed the lineup and reset all 24 Cob Cannons to ready state).
-    AConnect(ATime(1, -599), [] {
-        aCobManager.SetList(Pe24CobList());
-        aCobManager.SetSequentialMode(ACobManager::TIME);
+    aCobManager.SetList(Pe24CobList());
+    aCobManager.SetSequentialMode(ACobManager::TIME);
+
+    // Seed indices are available on fight entry. A resumed wave has passed w1 -599.
+    auto startHelpers = [] {
         aIceFiller.Start({{4, 9}});
         aPlantFixer.Start(APUMPKIN, {{3, 9}, {4, 9}}, 1200);
         aItemCollector.Start();
-    });
+    };
+    if (ANowWave() > 1) {
+        startHelpers();
+    } else {
+        AConnect(ATime(1, -599), startHelpers);
+    }
 
     // Core P6-2I cycle across non-flag waves: PPDD | PPI | PPSSDD (avg 4 cobs/wave).
     for (int w : {1, 4, 7, 11, 14, 17}) {

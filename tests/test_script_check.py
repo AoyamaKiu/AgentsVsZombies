@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from agents_vs_zombies.cli import main
 from agents_vs_zombies.runtime.script_check import (
     check_script_file,
+    check_script_text,
     format_script_check_zh,
     parse_clang_diagnostics,
     run_static_checks,
@@ -137,6 +138,82 @@ class TestStaticChecks(unittest.TestCase):
             aPlantFixer.Start(APUMPKIN, {{3, 9}}, 1200);
         }
         """
+        self.assertEqual(run_static_checks(src), [])
+
+    def test_resume_initializers_in_wave_one_negative_connections(self):
+        src = """void AScript() {
+    AConnect(ATime(1, -599), [] {
+        aCobManager.AutoSetList();
+        if (ready()) { aIceFiller.Start({{4, 9}}); }
+    });
+    Connect(1, -599, [] { aCobManager.SetList(cobs); });
+    AConnect(ATime(1, - 300), [] { aIceFiller . Start(slots); });
+}"""
+        report = check_script_text(src)
+        self.assertTrue(report.ok)
+        self.assertEqual([f.line for f in report.findings], [3, 4, 6, 7])
+        for finding in report.findings:
+            self.assertEqual((finding.level, finding.rule), ("P1", "resume_init_in_w1_connect"))
+            self.assertIn("--resume-save", finding.message)
+            self.assertIn("ASelectCards", finding.message)
+            self.assertEqual(finding.snippet, src.splitlines()[finding.line - 1].strip())
+
+    def test_resume_init_ignores_top_level_and_other_connections(self):
+        src = """void AScript() {
+    ASelectCards({AICE_SHROOM, ACOFFEE_BEAN});
+    aIceFiller.Start(slots);
+    auto init = [] { aCobManager.AutoSetList(); };
+    if (ANowWave() > 1) init();
+    else AConnect(ATime(1, -599), init);
+    AConnect(ATime(1, -599), [] {
+        // aCobManager.SetList(cobs);
+        log("aIceFiller.Start(slots)");
+        AConnect(ATime(3, -300), [] { aCobManager.AutoSetList(); });
+    });
+    aCobManager.SetList(cobs);
+    AConnect(ATime(1, 0), [] { aIceFiller.Start(slots); });
+    Connect(11, -599, [] { aCobManager.AutoSetList(); });
+}"""
+        self.assertEqual(run_static_checks(src), [])
+
+    def test_pre_flag_countdown_contexts(self):
+        src = """void AScript() {
+    for (int w : {9, 19}) {
+        AConnect(ATime(w, 3600), [w] {
+            if (ANowWave() != w || mainObj->RefreshCountdown() <= 200) return;
+        });
+    }
+    AConnect(ATime(9, 877), [] { if (obj->RefreshCountdown() < 200) return; });
+    AConnect(ATime(19, 877), [] { if (obj->RefreshCountdown()<=200) return; });
+    if (ANowWave() == 9 || ANowWave() == 19)
+        if (obj->RefreshCountdown() <= 200) return;
+    if (ANowWave() != 19 || obj->RefreshCountdown() < 200) return;
+}"""
+        report = check_script_text(src)
+        self.assertTrue(report.ok)
+        self.assertEqual([f.line for f in report.findings], [4, 7, 8, 10, 11])
+        for finding in report.findings:
+            self.assertEqual((finding.level, finding.rule), ("P1", "flag_prewave_refresh_countdown"))
+            self.assertIn("HugeWaveCountdown() > 0", finding.message)
+            self.assertEqual(finding.col, src.splitlines()[finding.line - 1].index("RefreshCountdown") + 1)
+
+    def test_pre_flag_context_does_not_leak_into_regular_waves(self):
+        src = """void AScript() {
+    for (int w : {9, 19}) {
+        AConnect(ATime(w, 3600), [w] {
+            if (ANowWave() != w || obj->HugeWaveCountdown() > 0) return;
+            // obj->RefreshCountdown() <= 200
+            log("RefreshCountdown() < 200");
+        });
+        AConnect(ATime(10, 405), [] { if (obj->RefreshCountdown() <= 200) return; });
+    }
+    AConnect(ATime(19, 500), [] { if (obj->RefreshCountdown() <= 2000) return; });
+    AConnect(ATime(9, 500), [] { if (obj->RefreshCountdown() <= 200 + delta) return; });
+    AConnect(ATime(8, 500), [] { if (obj->RefreshCountdown() <= 200) return; });
+    if (ANowWave() != 9 && ANowWave() != 19 && obj->RefreshCountdown() <= 200) return;
+    if (ANowWave() == 9) { run(); }
+    if (obj->RefreshCountdown() < 200) return;
+}"""
         self.assertEqual(run_static_checks(src), [])
 
     def test_pool_reject_type_advisory(self):

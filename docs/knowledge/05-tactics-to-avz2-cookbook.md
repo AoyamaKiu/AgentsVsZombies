@@ -209,7 +209,8 @@ void ScheduleSpecialWaves(bool hasGiants) {
     for (int w : {9, 19}) {
         AConnect(ATime(w, 3600), [w, hasGiants] {
             auto* mainObj = AGetMainObject();
-            if (ANowWave() != w || !mainObj || mainObj->RefreshCountdown() <= 200) return;
+            // w9/w19 等待清场时 RefreshCountdown() 停在 1，须以大波倒计时启动为准。
+            if (ANowWave() != w || !mainObj || mainObj->HugeWaveCountdown() > 0) return;
             const auto lower = QueryLaneThreat({.minRow1 = 5, .maxRow1 = 6});
             if (lower.count > 0 && CountReadyCobs() >= 2) {
                 const float col = std::clamp((lower.minX + 55.0f) / 80.0f, 5.0f, 8.6f);
@@ -487,7 +488,7 @@ void FireTrackingCleanup(int row1Based, AZombieType targetType) {
 
 ### 2.9 特殊波次与关底收尾模板
 
-结合 `w1 / w9 / w10 / w19 / w20` 跨阵型结论，汇总 4 类标准模板：
+以下 4 类模板覆盖 `w1 / w9 / w10 / w19 / w20`。其中 `w9`、`w19` 的收尾判断参见 [AvZ2 的大波倒计时分支](https://github.com/vector-wlc/AsmVsZombies/blob/aa6be5262e8d5641f6b3320a577a9bd4e13ffa94/src/avz_time_queue.cpp#L10-L19)。
 
 ```cpp
 // A. w9 / w19 协程条件收尾（每 601cs 检查一次，最多补 3 轮，避免空炸与连发）
@@ -498,8 +499,8 @@ for (int w : {9, 19}) {
             for (auto& z : aAliveZombieFilter) {
                 if (z.Abscissa() > 480.0f) { hasFront = true; break; }
             }
-            if (AGetMainObject()->RefreshCountdown() <= 200
-                || AGetMainObject()->Wave() != w || !hasFront)
+            // w9/w19 清场前 RefreshCountdown() 会停在 1，按普通倒计时退出会漏掉补炮。
+            if (ANowWave() != w || AGetMainObject()->HugeWaveCountdown() > 0 || !hasFront)
                 co_return;
             aCobManager.Fire({{2, 8.8f}, {5, 8.8f}});
             co_await 601;
