@@ -65,9 +65,9 @@ def _header(data, line, number):
         data[key] = value == "true"
     elif key in ("scene", "lineup"):
         data[key] = value
-    elif key == "wavelength":
+    elif key in ("wavelength", "len_min", "len_max"):
         data[key] = _length(value)
-    elif key == "sun":
+    elif key in ("sun", "temp_ice"):
         data[key] = int(value)
     elif key == "game_speed":
         data[key] = int(value) if value.isdecimal() else float(value)
@@ -91,12 +91,15 @@ def _selector(text):
 
 def _options(parts, number):
     result = _Fields(number, ops=[])
-    if len(parts) >= 2 and parts[0] == "len":
-        result["wavelength"] = _length(parts[1])
+    while len(parts) >= 2 and parts[0] in ("len", "len_min", "len_max"):
+        key = _ALIASES.get(parts[0], parts[0])
+        if key in result:
+            raise ValueError(f"Duplicate {key}")
+        result[key] = _length(parts[1])
         parts = parts[2:]
     if parts:
         if parts[0] != "zombies":
-            raise ValueError("Expected optional len and zombies")
+            raise ValueError("Expected optional len, len_min, len_max and zombies")
         result["zombies"] = _zombies(" ".join(parts[1:]))
     return result
 
@@ -138,7 +141,7 @@ def _operation(text, number, previous, simultaneous, ops):
     end = None
     if simultaneous and (not fields or fields[0] == "@" or len(fields) == 2):
         start = previous
-    elif not fields or not re.fullmatch(r"\+\d+|\d+(?:~\d+)?", fields[0]):
+    elif not fields or not re.fullmatch(r"\+\d+|-?\d+(?:~-?\d+)?", fields[0]):
         raise ValueError("Expected an effect time")
     else:
         time, window, stop = fields.pop(0).partition("~")
@@ -287,6 +290,8 @@ def dump_pvzt(plan: WavePlan) -> str:
         lines.append(f"sun: {data['sun']}")
     if "zombies" in data:
         lines.append("zombies: " + (",".join(data["zombies"]) or "none"))
+    if "temp_ice" in data:
+        lines.append(f"temp_ice: {data['temp_ice']}")
     if "slots" in data:
         lines.append("slots: " + " ".join(f"{k}={v}" for k, v in data["slots"].items()))
     if "repeat" in data:
@@ -296,6 +301,9 @@ def dump_pvzt(plan: WavePlan) -> str:
         header = "w" + _compact_selector(group["waves"])
         if "wavelength" in group:
             header += f" len {group['wavelength']}"
+        for field in ("len_min", "len_max"):
+            if field in group:
+                header += f" {field} {group[field]}"
         if "zombies" in group:
             header += " zombies " + (",".join(group["zombies"]) or "none")
         lines.extend(["", header])

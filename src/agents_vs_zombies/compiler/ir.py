@@ -45,6 +45,8 @@ class WaveSpec:
     wavelength: int
     ops: tuple[PlanOp, ...]
     zombies: tuple[str, ...]
+    len_min: int | None = None
+    len_max: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +57,7 @@ class WavePlan:
     game_speed: float
     sun: int | None
     repeat: bool
+    temp_ice: int = 0
 
     @classmethod
     def from_pvzt(cls, raw: str, lineup: str | None = None) -> "WavePlan":
@@ -80,6 +83,8 @@ class WavePlan:
             data["game_speed"] = self.game_speed
         if self.sun is not None:
             data["sun"] = self.sun
+        if self.temp_ice:
+            data["temp_ice"] = self.temp_ice
         if self.slots:
             data["slots"] = dict(sorted(self.slots.items()))
         if self.repeat != (len(self.waves) == LAST_WAVE):
@@ -87,10 +92,14 @@ class WavePlan:
 
         groups = {}
         for wave in self.waves:
-            key = wave.wavelength, wave.zombies, wave.ops
+            key = wave.wavelength, wave.zombies, wave.ops, wave.len_min, wave.len_max
             groups.setdefault(key, []).append(str(wave.wave))
-        for (size, enemies, ops), numbers in groups.items():
+        for (size, enemies, ops, low, high), numbers in groups.items():
             group = dict(waves=",".join(numbers), ops=list(_compact_ops(ops)))
+            if low is not None:
+                group["len_min"] = low
+            if high is not None:
+                group["len_max"] = high
             if size != length:
                 group["wavelength"] = size
             if enemies != roster:
@@ -109,7 +118,7 @@ class WavePlan:
 
     @classmethod
     def from_dict(cls, data: dict, lineup: str | None = None):
-        _keys(data, "lineup scene wavelength waves zombies slots game_speed sun repeat")
+        _keys(data, "lineup scene wavelength waves zombies slots game_speed sun repeat temp_ice len_min len_max")
         with _at(data, "lineup"):
             board = parse_lineup(data.get("lineup") if lineup is None else lineup)
         with _at(data, "scene"):
@@ -119,6 +128,10 @@ class WavePlan:
             speed = data.get("game_speed", 1)
             if type(speed) not in (int, float) or not math.isfinite(speed) or speed <= 0:
                 raise ValueError("Invalid game_speed")
+        with _at(data, "temp_ice"):
+            temp_ice = _integer(data.get("temp_ice", 0), "temp_ice", 0)
+            if temp_ice and board.scene not in ("DE", "PE", "RE"):
+                raise ValueError("Temporary stored ice requires daytime coffee")
         with _at(data, "sun"):
             sun = data.get("sun")
             if sun is not None:
@@ -131,10 +144,15 @@ class WavePlan:
         with _at(data, "zombies"):
             defaults = list(_default_enemies(board))
             enemies = _enemies(data.get("zombies", defaults), board)
+        lengths = {key: data[key] for key in ("wavelength", "len_min", "len_max") if key in data}
+        for key in ("len_min", "len_max"):
+            if key in lengths:
+                with _at(data, key):
+                    _integer(lengths[key], key, 1)
         specs = {}
         for group in _array(data.get("waves"), "waves"):
             with _at(group):
-                _add_group(group, specs, board, data.get("wavelength"), enemies)
+                _add_group(group, specs, board, lengths, enemies)
         with _at(data, "waves"):
             if not specs or len(specs) != max(specs) - min(specs) + 1:
                 raise ValueError("Expected a non-empty contiguous wave range")
@@ -142,11 +160,11 @@ class WavePlan:
             repeat = data.get("repeat", len(specs) == LAST_WAVE)
             if type(repeat) is not bool or (len(specs) == LAST_WAVE and not repeat):
                 raise ValueError("Full rounds require wrap-around checks")
-        return cls(board, tuple(specs[n] for n in sorted(specs)), slots.copy(), speed, sun, repeat)
+        return cls(board, tuple(specs[n] for n in sorted(specs)), slots.copy(), speed, sun, repeat, temp_ice)
 
 
-def _add_group(group, specs, board, wavelength, enemies):
-    _keys(group, "waves wavelength ops cycle zombies")
+def _add_group(group, specs, board, defaults, enemies):
+    _keys(group, "waves wavelength ops cycle zombies len_min len_max")
     if ("ops" in group) == ("cycle" in group):
         raise ValueError("Supply either ops or cycle")
     pattern = _array(group.get("cycle", [{}]), "cycle")
@@ -163,21 +181,27 @@ def _add_group(group, specs, board, wavelength, enemies):
         used.add(index)
         step = pattern[index]
         with _at(step):
-            specs[n] = _wave_spec(n, group, step, board, wavelength, enemies)
+            specs[n] = _wave_spec(n, group, step, board, defaults, enemies)
     if len(used) != len(pattern):
         raise ValueError("Unused cycle steps")
 
 
-def _wave_spec(n, group, step, board, wavelength, enemies):
-    _keys(step, "ops wavelength zombies")
-    spec = {**group, **step}
-    length = _integer(spec.get("wavelength", wavelength), "wavelength", 1)
+def _wave_spec(n, group, step, board, defaults, enemies):
+    _keys(step, "ops wavelength zombies len_min len_max")
+    spec = {**defaults, **group, **step}
+    length = _integer(spec.get("wavelength"), "wavelength", 1)
+    for key in ("len_min", "len_max"):
+        if key in spec:
+            _integer(spec[key], key, 1)
+    if not spec.get("len_min", length) <= length <= spec.get("len_max", length):
+        raise ValueError("Expected len_min <= wavelength <= len_max")
     ops = []
     for item in _array(spec.get("ops"), "ops"):
         with _at(item):
             ops.extend(_expand(item, board, length))
     roster = _enemies(spec["zombies"], board) if "zombies" in spec else enemies
-    return WaveSpec(n, length, tuple(sorted(ops, key=lambda x: x.t)), roster)
+    return WaveSpec(n, length, tuple(sorted(ops, key=lambda x: x.t)), roster,
+                    spec.get("len_min"), spec.get("len_max"))
 
 
 class _LocatedError(ValueError):
@@ -270,7 +294,9 @@ def _expand(item, board, length):
     kind = item.get("op")
     if not isinstance(kind, str) or kind not in KINDS:
         raise ValueError(f"Unknown operation {kind!r}")
-    t = _integer(item.get("t"), "t", 0)
+    t = item.get("t")
+    if type(t) is not int:
+        raise ValueError("Expected integer effect time")
     if t > length:
         raise ValueError("Effect time exceeds wavelength")
     card = item.get("card", {"coral_clear": "ice", "fodder": "puff", "shovel": "puff"}.get(kind, kind))

@@ -164,7 +164,7 @@ def _margin(entries, field):
     worst = min((e for e in entries if e.get(field) is not None), key=lambda e: e[field], default=None)
     if worst is None:
         return "未复用"
-    return f"{worst[field]:+d} cs @w{worst['wave']}+{worst['t']}"
+    return f"{worst[field]:+d} cs @w{worst['wave']}{worst['t']:+d}"
 
 
 def _digest(report, waves):
@@ -199,7 +199,7 @@ def _digest(report, waves):
         for (code, t, message), numbers in grouped.items():
             where = _selector(numbers) if numbers[0] else "全局"
             if t is not None:
-                where += f"+{t}"
+                where += f"{t:+d}"
             yield f"- P{level} {where} {code} {message}"
 
 
@@ -245,7 +245,7 @@ def _header(report, wave, snap, filtered):
     labels = [_format_op(op, False) for op in _compact_ops(ops)]
     if "end" in snap["events"]:
         labels.append("end")
-    title = f"+{snap['t']} cs " + " & ".join(labels)
+    title = f"{snap['t']:+d} cs " + " & ".join(labels)
     if filtered:
         by_name = defaultdict(list)
         for m in filtered:

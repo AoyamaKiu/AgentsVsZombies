@@ -28,6 +28,11 @@ DEFAULT_BLAST = (115, 1)
 DOOM_BLAST = (250, 3)
 
 
+def empty_lane_delay(scene, row):
+    """Projectile.cpp:L548-582, 01:L135-140, 03:L121. Land only."""
+    return 0 if scene in ROOF or (scene in ("PE", "FE") and row in (3, 4)) else 3
+
+
 def flight_cs(scene, row, col, tail=None):
     """Nominal occupied land lane. An empty lane can delay impact by 0..3 cs."""
     if scene in ROOF:
@@ -243,7 +248,7 @@ def throw_time(trigger, winter, ice):
 
 
 @lru_cache(maxsize=512)
-def walk_time(t, winter, ice, slow):
+def walk_time(t, winter, ice, slow, *, sustained=False):
     """Equivalent unchilled walking time, integrating disjoint freeze windows.
 
     Zombie.cpp:L8349-8372, docs/knowledge/01 《速度模型与减速免疫》.
@@ -251,9 +256,9 @@ def walk_time(t, winter, ice, slow):
     thaw sooner. Slow edge assumes sustained Winter splash where available.
     """
     if not ice:
-        return t / 2 if winter and slow else t
+        return t / 2 if sustained or (winter and slow) else t
     total = 0
-    for start, end, rate in _motion_windows(winter, ice, slow, winter and slow):
+    for start, end, rate in _motion_windows(winter, ice, slow, sustained or (winter and slow)):
         if start >= t:
             break
         total += (min(end, t) - start) * rate
@@ -311,6 +316,24 @@ def _position(name, lo, hi, t, winter, ice):
     return lo - vmax * fast, hi - vmin * .47 * (n + 1) / n * slow
 
 
+def _imp_arcs(parent, roof):
+    # Zombie.cpp:L2137-2195,2252-2268, Zombie.h:L32, 01:L288,328.
+    for x in parent:
+        distance = max(-140, x - 360 - 180) if roof else max(40, x - 360)
+        for d in (distance, distance - 100 if distance > 140 else distance):
+            v = .5 * d / 3 * .05
+            b = v - .05 / 2
+            end = ceil((b + sqrt(b*b + 2 * .05 * 88)) / .05)
+            yield x, v, end
+
+
+def imp_phases(parent, roof):
+    """Adjacent integer apex and landing times of the bounding arcs."""
+    for _, v, end in _imp_arcs(parent, roof):
+        apex = int(v / .05)
+        yield from (apex, apex + 1, end - 1, end)
+
+
 @lru_cache(maxsize=512)
 def imp_envelope(parent, elapsed, roof=False):
     """Thrown Imp envelope from parent x at release. Return x and altitude bounds.
@@ -320,16 +343,11 @@ def imp_envelope(parent, elapsed, roof=False):
     Roof uses flat flight (no in-flight change to local ground).
     """
     points = []
-    for x in parent:
-        distance = max(-140, x - 360 - 180) if roof else max(40, x - 360)
-        for d in (distance, distance - 100 if distance > 140 else distance):
-            v = .5 * d / 3 * .05
-            b = v - .05 / 2
-            end = ceil((b + sqrt(b*b + 2 * .05 * 88)) / .05)
-            t = min(end, elapsed)
-            pos = x - 133 - 3 * t
-            h = max(0, 88 + v*t - .05*t*(t+1)/2)
-            points.append((pos - .37 * (elapsed - t), pos, h))
+    for x, v, end in _imp_arcs(parent, roof):
+        t = min(end, elapsed)
+        pos = x - 133 - 3 * t
+        h = max(0, 88 + v*t - .05*t*(t+1)/2)
+        points.append((pos - .37 * (elapsed - t), pos, h))
     bounds = min(p[0] for p in points), max(p[1] for p in points)
     return bounds, min(p[2] for p in points), max(p[2] for p in points)
 

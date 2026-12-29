@@ -157,7 +157,7 @@ def _cmd_check_plan(args: argparse.Namespace) -> int:
             waves = set(numbers)
             if len(numbers) != len(waves) or waves.difference(w.wave for w in plan.waves):
                 raise ValueError("Duplicate or absent wave in --waves")
-        report = check_plan(plan)
+        report = check_plan(plan, pressure=args.pressure, jitter_cs=args.jitter_cs)
     except (OSError, ValueError, OverflowError) as exc:
         print(f"Invalid plan: {exc}", file=sys.stderr)
         return 2
@@ -443,6 +443,9 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--chunks", action="store_true", help="Show compact analytical HP chunks.")
     check.add_argument("--waves", metavar="SELECTOR", help="Scope chunks or detail, e.g. 9,19,20 or w1~8.")
     check.add_argument("--no-filter", action="store_true", help="Keep rear-covered enemies in chunks.")
+    check.add_argument("--pressure", choices=("auto", "nominal", "GG", "0G", "00"), default="auto",
+                       help="Refresh pressure profile for inferred wave bounds.")
+    check.add_argument("--jitter-cs", type=int, default=0, help="Probe +/- N cs timing uncertainty.")
     check.add_argument("--json", action="store_true", help="Emit JSON.")
     check.set_defaults(handler=_cmd_check_plan)
 
