@@ -25,6 +25,14 @@ CARDS = {"puff": (750, 0), "sun_shroom": (750, 25), "lily": (750, 25),
          "pot": (750, 25), "coffee": (750, 75)}
 HP = {"giga": GIGA.hp, "garg": GARG_HP}  # Zombie.cpp:L347,381
 COFFEE_LEAD = 298  # 01:L171-172, PVZ wiki 《精确数据》
+DAY = ("DE", "PE", "RE")
+
+
+def card_lead(scene, card):
+    """Planting lead in cs, docs/knowledge/01-entities-and-numbers.md L163-172."""
+    if scene in DAY and card in ("ice", "doom"):
+        return COFFEE_LEAD
+    return 100 if card in ASH or card == "ice" else 0
 
 
 def _previous(events, i, capacity, report):
@@ -77,7 +85,7 @@ def _resources(plan, report, cobs):
     shots, cards = [], defaultdict(list)
     stored = []
     start = 0
-    day = plan.lineup.scene in ("DE", "PE", "RE")
+    day = plan.lineup.scene in DAY
     supports = {(r, c) for r, c, cell in plan.lineup.items() if cell.base != "none"}
     for wave in plan.waves:
         for op in wave.ops:
@@ -93,15 +101,13 @@ def _resources(plan, report, cobs):
                     supports.discard((op.row, op.col))
                 continue
             # 01:L163-166,171-172, PVZ wiki 《精确数据》.
+            lead = card_lead(plan.lineup.scene, op.card)
             if day and op.card in ("ice", "doom"):
-                cards["coffee"].append((hit - COFFEE_LEAD, wave.wave, op))
+                cards["coffee"].append((hit - lead, wave.wave, op))
                 if op.stored:
                     stored.append((hit, wave.wave, op))
                     report.alert(2, "STORED_ICE", "核对实际补冰站位与阳光", wave.wave, op.t)
                     continue
-                lead = COFFEE_LEAD
-            else:
-                lead = 100 if op.card in ASH or op.card == "ice" else 0
             # Assume an empty water/roof cell gets its support at planting
             # (scripts/pe10_classic_pure.cpp:L401-405, 01:L120).
             cell = op.row, op.col

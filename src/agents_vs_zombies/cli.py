@@ -151,15 +151,28 @@ def _read_plan(path: Path, lineup: str | None):
     return WavePlan.from_text(raw, lineup, fmt=fmt), fmt
 
 
+def _plan_output(source: Path, output: str | None) -> Path | None:
+    path = Path(output) if output else None
+    if path and (path.resolve() == source.resolve() or
+                 (path.exists() and path.samefile(source))):
+        raise ValueError("Output would overwrite input")
+    return path
+
+
+def _write_plan_output(output: Path | None, text: str) -> None:
+    if output:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(text, encoding="utf-8", newline="\n")
+    else:
+        print(text, end="")
+
+
 def _cmd_plan_convert(args: argparse.Namespace) -> int:
     from agents_vs_zombies.compiler import WavePlan, dump_pvzt
 
     try:
         source = Path(args.input)
-        output = Path(args.output) if args.output else None
-        if output and (output.resolve() == source.resolve() or
-                       (output.exists() and output.samefile(source))):
-            raise ValueError("Output would overwrite input")
+        output = _plan_output(source, args.output)
         plan, fmt = _read_plan(source, args.lineup)
         target = args.to or ("pvzt" if fmt == "json" else "json")
         if target == "pvzt":
@@ -168,11 +181,7 @@ def _cmd_plan_convert(args: argparse.Namespace) -> int:
             text = json.dumps(plan.to_dict(), ensure_ascii=False, indent=2) + "\n"
         if WavePlan.from_text(text, fmt=target) != plan:
             raise ValueError("Plan round-trip mismatch")
-        if output:
-            output.parent.mkdir(parents=True, exist_ok=True)
-            output.write_text(text, encoding="utf-8", newline="\n")
-        else:
-            print(text, end="")
+        _write_plan_output(output, text)
     except (OSError, ValueError, OverflowError) as exc:
         print(f"Plan conversion failed: {exc}", file=sys.stderr)
         return 2
@@ -205,6 +214,23 @@ def _cmd_check_plan(args: argparse.Namespace) -> int:
     else:
         print(format_summary_zh(report))
     return int(bool(report.errors))
+
+
+def _cmd_gen_script(args: argparse.Namespace) -> int:
+    from agents_vs_zombies.compiler.codegen import PlanBlockedError, generate_avz2_script
+
+    try:
+        source = Path(args.plan)
+        output = _plan_output(source, args.output)
+        plan, _ = _read_plan(source, args.lineup)
+        _write_plan_output(output, generate_avz2_script(plan, allow_errors=args.allow_errors))
+    except PlanBlockedError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    except (OSError, ValueError, OverflowError) as exc:
+        print(f"Script generation failed: {exc}", file=sys.stderr)
+        return 2
+    return 0
 
 
 def _cmd_check_script(args: argparse.Namespace) -> int:
@@ -399,6 +425,13 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--no-filter", action="store_true", help="Keep rear-covered enemies in chunks.")
     check.add_argument("--json", action="store_true", help="Emit JSON.")
     check.set_defaults(handler=_cmd_check_plan)
+
+    gen = subparsers.add_parser("gen-script", help="Generate native AvZ2 C++20 from JSON or .pvzt.")
+    gen.add_argument("plan", metavar="PLAN")
+    gen.add_argument("--output", metavar="PATH", help="Write UTF-8 C++ instead of stdout.")
+    gen.add_argument("--lineup", metavar="CODE", help="Override the plan lineup.")
+    gen.add_argument("--allow-errors", action="store_true", help="Allow check-plan P0 errors.")
+    gen.set_defaults(handler=_cmd_gen_script)
 
     check_script = subparsers.add_parser(
         "check-script",

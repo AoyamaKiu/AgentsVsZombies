@@ -21,6 +21,7 @@
 | :--- | :--- | :--- |
 | `src/agents_vs_zombies/parser/lineup.py` | RFC 1437 紧凑阵型码编解码（`^0x54` + zlib）与旧版明文串场地映射 | `PvZ Toolkit`（`inc/lineup.h`、`src/pvz.cpp`） |
 | `src/agents_vs_zombies/compiler/` | 屋顶炮飞行时间、准星换算与棋盘几何核验 | `AsmVsZombies`（`avz_click.cpp`、`avz_cob_manager.h/.cpp`）与反编译研究项目（仅核验 `Lawn/` 机制事实） |
+| `src/agents_vs_zombies/compiler/codegen.py` | 原生策略骨架的接口、选卡约束与屋顶炮预约时序核验 | `AsmVsZombies`（`inc/avz*.h`、`src/avz_card.cpp`、`src/avz_cob_manager.cpp`、`src/avz_smart.cpp`） |
 | `cpp/harness/harness.cpp` | 有序全局钩子（`AOrdered*Hook`）、自动进关（`AEnterGame`）、进程内多轮重载（`AReloadMode`）与对象读取 | `AsmVsZombies`（`inc/avz_state_hook.h`、`src/avz_script.cpp`、`inc/avz_pvz_struct.h`） |
 | `cpp/harness/pvz_lineup_ops.cpp` | 首帧内存布阵分层顺序、玉米炮一键就绪（`STATE_COBCANNON_READY=37`）、后台失焦不暂停补丁（`0x0054eba8`）与返回主界面（`0x0044feb0`） | `PvZ Toolkit`（`src/pvz.cpp`、`src/data.cpp`）与 `AsmVsZombies` |
 | `cpp/harness/pvz_lineup_ops.cpp` / `harness.cpp` | 冷启动标题加载页完成判定与 `LawnApp::LoadingCompleted`（`0x00452cb0`）自动进入主菜单 | 反编译研究项目（`LawnApp.cpp`、`TitleScreen.cpp`）与 `AsmVsZombies`（`src/avz_asm.cpp`） |

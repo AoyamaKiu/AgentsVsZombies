@@ -733,6 +733,17 @@ def _run_clang_syntax_check(
             tmp_dir.cleanup()
 
 
+def check_script_text(source: str, *, label: str = "<memory>") -> ScriptCheckReport:
+    """Run the same offline rules on generated and on-disk scripts."""
+    findings = sorted(run_static_checks(source), key=_finding_order)
+    return ScriptCheckReport(label, tuple(findings))
+
+
+def _finding_order(finding: ScriptFinding):
+    return (SEVERITY_ORDER.get(finding.level, 9), finding.line or 0,
+            finding.col or 0, finding.rule)
+
+
 def check_script_file(
     script_path: Path,
     *,
@@ -758,14 +769,7 @@ def check_script_file(
     else:
         compile_skipped_reason = "已通过 --no-compile 跳过"
 
-    findings.sort(
-        key=lambda f: (
-            SEVERITY_ORDER.get(f.level, 9),
-            f.line if f.line is not None else 0,
-            f.col if f.col is not None else 0,
-            f.rule,
-        )
-    )
+    findings.sort(key=_finding_order)
     return ScriptCheckReport(
         script=str(script_path),
         findings=tuple(findings),

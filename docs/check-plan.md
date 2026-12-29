@@ -30,6 +30,23 @@ python -m agents_vs_zombies check-plan plan.json --lineup CODE
 
 默认按 M1 后场审计过滤矿工和已落地小鬼。矿工要求后场无暴露格，小鬼要求前四列均可清理且落点区无裸露格或二列盲点。快照标题列出已滤种类、行和总条数。空中小鬼始终保留。使用 `--no-filter` 可查看全部推演条目。
 
+## M2b 纯净 AvZ2 骨架生成
+
+推荐流程为 `plan.pvzt → check-plan → gen-script → check-script → run`。先核对计划的 P0 和 P1，再生成 C++20 脚本。按阵型补全脚本末尾的巨人分支、补冰和换炮逻辑后，重新检查脚本。实战使用与计划一致的阵型码。
+
+```text
+python -m agents_vs_zombies check-plan plan.pvzt
+python -m agents_vs_zombies gen-script plan.pvzt --output strategy.cpp
+python -m agents_vs_zombies check-script strategy.cpp
+python -m agents_vs_zombies run --script strategy.cpp --lineup CODE
+```
+
+`gen-script` 接受 `.pvzt` 或 JSON，支持 `--lineup CODE`。省略 `--output` 时写到标准输出。生成成功返回 0。计划含 P0 时默认停止并返回 1，`--allow-errors` 可用于导出草稿。输入无效、读写失败、覆盖输入文件、选卡超过 10 张或模仿者超过 1 张均返回 2。
+
+计划记录「生效时刻」，脚本按「操作时刻」预约。平地炮按陆路提前 373 cs、水路提前 378 cs。屋顶按 [AvZ2 的 RoofFire 约定](https://github.com/vector-wlc/AsmVsZombies/blob/aa6be5262e8d5641f6b3320a577a9bd4e13ffa94/inc/avz_cob_manager.h#L155-L160) 提前 387 cs 预约，由炮管理器按炮尾列和落点延迟发射。注释标出 FIFO 假定的炮尾列和实际发射时刻。白昼冰核提前 298 cs，夜间冰核和各场地樱辣提前 100 cs。垫材与铲除沿用原时刻。
+
+省略坐标的现种冰优先选初始阵型中无需补载体的空格，存冰则从阵型中的睡眠寒冰菇选择。指定存冰格时只唤醒该格。请核对实际空位、补种冷却及模仿者变身时间。收尾炮受存活威胁和就绪炮数限制，跳过补炮可能改变后续炮序。进退关、出怪和倍速由运行器管理。
+
 ## 计划格式转换
 
 ```text
@@ -38,7 +55,7 @@ python -m agents_vs_zombies plan convert examples/pe24.pvzt --to json --output p
 python -m agents_vs_zombies plan convert plan.json --to pvzt --lineup CODE
 ```
 
-两条命令优先按 `.json`、`.pvzt` 后缀识别输入。其他文件按首个非空白字符判断，`{` 表示 JSON。`--lineup` 可覆盖文件中的阵型。
+计划命令优先按 `.json`、`.pvzt` 后缀识别输入。其他文件按首个非空白字符判断，`{` 表示 JSON。`--lineup` 可覆盖文件中的阵型。
 
 `plan convert` 默认转为另一种格式并写到标准输出。`--to` 指定目标格式，`--output` 指定输出文件，禁止覆盖输入。输出前重新解析并核对完整的 `WavePlan`，不一致时返回 2。转换保留展开后的波次、操作顺序与检查参数，合并相同波组，省略注释、别名和说明性字段。
 
@@ -70,7 +87,7 @@ PP 550 @ 25 8.2  # 第 2、5 行各一炮
 | `E EE` | 收尾炮，`EE` 至少两行。可加目标过滤，如 `E[ADIGGER_ZOMBIE]`、`EE[digger,imp]` |
 | `I I*`、`CORAL CORAL* CORAL:cob` | 现种冰、存冰，以及冰消、存冰消、炮消珊瑚。冰可省坐标 |
 | `A N J` | 樱桃、核弹、辣椒。`A'` 同 `J` |
-| `C c C:卡名 W` | 默认小喷，`W` 同 `C:squash`。末尾加 `!` 表示条件垫材。`C 500~620 25 8` 在 500 cs 种下，620 cs 原位铲除 |
+| `C c C:卡名 W` | 默认小喷，`W` 同 `C:squash`。操作符末尾加 `!` 表示条件垫材，如 `C! 500 @ 2 8` 仅在该行有巨人时种植。`C 500~620 25 8` 在 500 cs 种下，620 cs 原位铲除 |
 | `X SHOVEL` | 铲除，默认小喷，可指定卡名，如 `X:tall_nut` |
 
 ## 最小 JSON 计划
