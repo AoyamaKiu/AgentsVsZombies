@@ -1,6 +1,6 @@
 """Local strategy workspaces and immutable per-run archives."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 import json
 import math
@@ -13,6 +13,46 @@ from agents_vs_zombies.diagnostics import convert_bmp_to_png
 from agents_vs_zombies.parser.lineup import Lineup, parse_lineup
 
 
+RUN_CONFIG_KEYS: frozenset[str] = frozenset({
+    "workspace",
+    "script",
+    "lineup",
+    "rounds",
+    "speed",
+    "zombies",
+    "zombie_mode",
+    "unlimited_sun",
+    "auto_collect",
+    "background_running",
+    "reset_lineup_each_round",
+    "reset_cobs_each_round",
+    "capture_avz_logger",
+    "stage_save",
+    "launch_if_needed",
+    "timeout",
+    "idle_timeout",
+    "fail_on_core_loss",
+    "fail_fast_add",
+    "fail_fast_remove",
+    "capture_incidents",
+    "max_incidents",
+    "sampling_rules",
+})
+WORKSPACE_META_KEYS: frozenset[str] = frozenset({"name", "scene"})
+_BOOL_KEYS: frozenset[str] = frozenset({
+    "unlimited_sun",
+    "auto_collect",
+    "background_running",
+    "reset_lineup_each_round",
+    "reset_cobs_each_round",
+    "capture_avz_logger",
+    "stage_save",
+    "launch_if_needed",
+    "fail_on_core_loss",
+    "capture_incidents",
+})
+
+
 @dataclass(frozen=True)
 class Workspace:
     path: Path
@@ -21,6 +61,7 @@ class Workspace:
     lineup: Lineup
     rounds: int
     speed: float
+    run_options: dict = field(default_factory=dict)
 
 
 def _validate(rounds, speed):
@@ -28,6 +69,135 @@ def _validate(rounds, speed):
         raise ValueError("rounds must be a positive integer")
     if type(speed) not in (int, float) or not math.isfinite(speed) or speed <= 0:
         raise ValueError("speed must be finite and positive")
+
+
+def _resolve_relative_path(raw: str, base_dir: Path) -> Path:
+    path = Path(raw)
+    return path if path.is_absolute() else (base_dir / path).resolve()
+
+
+def _copy_sampling_rules(rules: dict) -> dict:
+    copied = dict(rules)
+    if isinstance(copied.get("diagnostics"), dict):
+        copied["diagnostics"] = dict(copied["diagnostics"])
+    return copied
+
+
+def normalize_run_overrides(data: dict, *, base_dir: Path, allow_meta: bool = False) -> dict:
+    """Validate and normalize run configuration fields relative to base_dir."""
+    from agents_vs_zombies.runtime.runner import parse_cells_arg, parse_zombies_arg
+
+    if not isinstance(data, dict):
+        raise ValueError("Run configuration root must be an object/table")
+    allowed = RUN_CONFIG_KEYS | WORKSPACE_META_KEYS if allow_meta else RUN_CONFIG_KEYS
+    unknown = sorted(set(data.keys()) - allowed)
+    if unknown:
+        raise ValueError(f"Unknown run configuration key(s): {', '.join(unknown)}")
+
+    base_dir = Path(base_dir).resolve()
+    result: dict = {}
+    for key, value in data.items():
+        if key in WORKSPACE_META_KEYS:
+            continue
+        if key in _BOOL_KEYS:
+            if type(value) is not bool:
+                raise ValueError(f"{key} must be a boolean")
+            result[key] = value
+        elif key == "rounds":
+            if type(value) is not int or value < 1:
+                raise ValueError("rounds must be a positive integer")
+            result[key] = value
+        elif key == "speed":
+            if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+                raise ValueError("speed must be finite and positive")
+            result[key] = float(value)
+        elif key in ("timeout", "idle_timeout"):
+            if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+                raise ValueError(f"{key} must be finite and non-negative")
+            result[key] = float(value)
+        elif key == "max_incidents":
+            if type(value) is not int or value < 0:
+                raise ValueError("max_incidents must be a non-negative integer")
+            result[key] = value
+        elif key == "zombie_mode":
+            if not isinstance(value, str) or value not in ("average", "internal"):
+                raise ValueError("zombie_mode must be 'average' or 'internal'")
+            result[key] = value
+        elif key == "lineup":
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError("lineup must be a non-empty string")
+            result[key] = value
+        elif key in ("workspace", "script"):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{key} must be a non-empty path string")
+            result[key] = _resolve_relative_path(value, base_dir)
+        elif key == "zombies":
+            if isinstance(value, str):
+                result[key] = parse_zombies_arg(value)
+            elif isinstance(value, (list, tuple)):
+                parsed: list[int] = []
+                for item in value:
+                    if type(item) is not int or not (0 <= item <= 32):
+                        raise ValueError(f"Zombie ID out of range (0..32): {item!r}")
+                    parsed.append(item)
+                result[key] = tuple(parsed)
+            else:
+                raise ValueError("zombies must be an array of integers or a string")
+        elif key in ("fail_fast_add", "fail_fast_remove"):
+            result[key] = parse_cells_arg(value)
+        elif key == "sampling_rules":
+            if isinstance(value, str):
+                rules_path = _resolve_relative_path(value, base_dir)
+                rules = json.loads(rules_path.read_text(encoding="utf-8-sig"))
+                if not isinstance(rules, dict):
+                    raise ValueError("sampling_rules file must contain a JSON object")
+                result[key] = _copy_sampling_rules(rules)
+            elif isinstance(value, dict):
+                result[key] = _copy_sampling_rules(value)
+            else:
+                raise ValueError("sampling_rules must be a table/object or JSON file path")
+    return result
+
+
+def load_run_config_file(path: Path | str) -> dict:
+    """Load and validate a .toml or .json run configuration file (stdlib only)."""
+    cfg_path = Path(path).resolve()
+    raw = cfg_path.read_text(encoding="utf-8-sig")
+    suffix = cfg_path.suffix.lower()
+    if suffix == ".toml":
+        data = tomllib.loads(raw)
+    elif suffix == ".json":
+        data = json.loads(raw)
+    else:
+        raise ValueError(f"Unsupported run config format: {cfg_path.suffix!r} (expected .toml or .json)")
+    return normalize_run_overrides(data, base_dir=cfg_path.parent, allow_meta=False)
+
+
+def merge_run_overrides(*layers: dict | None) -> dict:
+    """Merge run option dicts from lowest to highest precedence."""
+    merged: dict = {}
+    rules: dict = {}
+    for layer in layers:
+        if not layer:
+            continue
+        layer_rules = layer.get("sampling_rules")
+        if layer_rules is not None:
+            if (isinstance(layer_rules.get("diagnostics"), dict)
+                    and isinstance(rules.get("diagnostics"), dict)):
+                diag = {**rules["diagnostics"], **layer_rules["diagnostics"]}
+                rules.update(layer_rules)
+                rules["diagnostics"] = diag
+            else:
+                rules.update(_copy_sampling_rules(layer_rules))
+        for key, value in layer.items():
+            if key == "sampling_rules":
+                continue
+            merged[key] = value
+            if key in ("capture_incidents", "max_incidents"):
+                rules[key] = value
+    if rules:
+        merged["sampling_rules"] = rules
+    return merged
 
 
 def init_workspace(root: Path, name: str, lineup_code: str, rounds=3, speed=3.0) -> Path:
@@ -56,12 +226,14 @@ def load_workspace(path: Path) -> Workspace:
     lineup = parse_lineup(code)
     if data.get("scene", lineup.scene) != lineup.scene:
         raise ValueError("Workspace scene differs from lineup")
-    script = path / "script.cpp"
+    run_options = normalize_run_overrides(data, base_dir=path, allow_meta=True)
+    run_options.pop("workspace", None)
+    script = run_options.get("script") or (path / "script.cpp")
     if not script.is_file():
         raise FileNotFoundError(script)
-    rounds, speed = data.get("rounds", 3), data.get("speed", 3.0)
+    rounds, speed = run_options.get("rounds", 3), run_options.get("speed", 3.0)
     _validate(rounds, speed)
-    return Workspace(path, script, code, lineup, rounds, speed)
+    return Workspace(path, script, code, lineup, rounds, speed, run_options=run_options)
 
 
 def _new_run(directory: Path) -> Path:

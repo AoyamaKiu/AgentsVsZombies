@@ -68,6 +68,8 @@ struct HarnessState {
     int last_collect_clock = -100;
     int enter_game_wait_ticks = 0;
     bool round_had_loss = false;
+    std::string last_loss_reason;
+    telemetry::CoreLossInfo last_loss_detail;
     PlacementStats last_placement_stats{};
 };
 
@@ -215,6 +217,18 @@ void InitSessionIfNeeded() {
     }
 }
 
+void AppendLossFields(std::ostringstream& oss) {
+    if (g_state.last_loss_reason.empty())
+        return;
+    oss << ",\"loss_reason\":" << json::EscapeString(g_state.last_loss_reason)
+        << ",\"loss_detail\":";
+    if (g_state.last_loss_reason == "core_lost" && g_state.last_loss_detail.triggered) {
+        telemetry::WriteLossDetailJson(oss, g_state.last_loss_detail);
+    } else {
+        oss << "null";
+    }
+}
+
 void EmitSessionEnd(const std::string& result) {
     if (g_state.session_ended)
         return;
@@ -231,8 +245,10 @@ void EmitSessionEnd(const std::string& result) {
         << ",\"total_waves\":" << g_state.total_waves
         << ",\"total_flags\":" << g_state.total_flags
         << ",\"flags_before\":" << (g_state.initial_completed_rounds * 2)
-        << ",\"flags_after\":" << (g_state.last_completed_rounds * 2)
-        << "}";
+        << ",\"flags_after\":" << (g_state.last_completed_rounds * 2);
+    if (result == "loss")
+        AppendLossFields(oss);
+    oss << "}";
     WriteTelemetryLine(oss.str());
 }
 
@@ -279,6 +295,8 @@ protected:
         g_state.last_board_result = 0;
         g_state.last_collect_clock = -100;
         g_state.round_had_loss = false;
+        g_state.last_loss_reason.clear();
+        g_state.last_loss_detail = telemetry::CoreLossInfo{};
         g_state.last_placement_stats = PlacementStats{};
 
         // Keep preview pan, card selection, and "Ready, Set, Plant!" at natural 1.0x speed.
@@ -395,6 +413,8 @@ protected:
         if (g_state.round_active && (pvz->GameUi() == 4 ||
                                      pvz->MRef<int>(kOffBoardResult) == kBoardResultLost)) {
             g_state.round_had_loss = true;
+            if (g_state.last_loss_reason.empty())
+                g_state.last_loss_reason = "brains_eaten";
             HarnessExitFightHook::FinishRound();
         }
         if (g_state.pending_return_to_main) {
@@ -473,8 +493,16 @@ protected:
         g_state.last_cob_count = CountLiveCobs();
         g_state.last_completed_rounds = main_obj->CompletedRounds();
 
-        if (g_state.round_active)
+        if (g_state.round_active) {
             telemetry::After(*main_obj);
+            if (g_state.cfg.fail_on_core_loss && telemetry::CoreLossTriggered()) {
+                g_state.round_had_loss = true;
+                g_state.last_loss_reason = "core_lost";
+                g_state.last_loss_detail = telemetry::LastCoreLoss();
+                HarnessExitFightHook::FinishRound();
+                return;
+            }
+        }
 
         int wave = main_obj->Wave();
         int total_wave = main_obj->TotalWave();
@@ -525,8 +553,11 @@ void HarnessExitFightHook::FinishRound() {
                                    ? "loss"
                                    : (round_won ? "win" : "aborted");
 
-    if (result == "loss")
+    if (result == "loss") {
+        if (g_state.last_loss_reason.empty())
+            g_state.last_loss_reason = "brains_eaten";
         telemetry::Loss(main_obj);
+    }
     telemetry::End(result == "loss");
     int waves_completed = g_state.waves_seen_this_round;
     if (round_won && waves_completed < 20)
@@ -548,8 +579,10 @@ void HarnessExitFightHook::FinishRound() {
         << ",\"game_clock\":" << g_state.last_game_clock
         << ",\"sun\":" << g_state.last_sun
         << ",\"cob_count_end\":" << g_state.last_cob_count
-        << ",\"board_result\":" << board_result
-        << "}";
+        << ",\"board_result\":" << board_result;
+    if (result == "loss")
+        AppendLossFields(oss);
+    oss << "}";
     WriteTelemetryLine(oss.str());
 
     if (result == "loss") {

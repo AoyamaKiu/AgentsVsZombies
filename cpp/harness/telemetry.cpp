@@ -144,6 +144,8 @@ struct Monitor {
     int wave_start = 0, countdown = 0, threshold = 0, initial = 0, trigger_clock = -1;
     const char* trigger = "timeout";
     bool core_lost = false, loss_seen = false;
+    CoreLossInfo core_loss;
+    std::vector<std::pair<int, int>> fail_fast_cells;
     Snapshot previous, now;
     Window impacts, checkpoints;
     std::vector<Plant> plants, scratch;
@@ -172,6 +174,27 @@ bool Ash(int type) {
     return type == ACHERRY_BOMB || type == AJALAPENO || type == AICE_SHROOM || type == ADOOM_SHROOM;
 }
 bool Operation(int type) { return Ash(type) || type == ASQUASH || type == ACOFFEE_BEAN; }
+
+// Only main body plants trigger fail-fast; armor, support, and one-shot ops never do.
+// Cattail (ACATTAIL=43) replaces Lily Pad as a single object so it counts as body.
+bool IsMonitorableBody(const Plant& p) {
+    const int t = p.type == AIMITATOR ? p.imitater : p.type;
+    if (t == APUMPKIN || t == ALILY_PAD || t == AFLOWER_POT) return false;
+    if (Operation(t)) return false;
+    return true;
+}
+
+bool IsFailFastCell(int row, int col) {
+    for (const auto& cell : m.fail_fast_cells) {
+        if (cell.first == row && cell.second == col) return true;
+    }
+    return false;
+}
+
+bool IsFailFastLoss(const Plant& p) {
+    return p.layer && std::string_view(p.layer) == "core" &&
+           IsMonitorableBody(p) && IsFailFastCell(p.row, p.col);
+}
 
 // Only bind fixed slots explicitly present in the M1 input. Re-evaluate
 // on creation (including a repaired shell), never by counting live plants.
@@ -322,7 +345,23 @@ void Anomaly(const Plant& p, bool lost, bool grab = false, bool crush = false) {
     else
         s << ",\"attacker_type\":null,\"attacker_wave\":null,\"attacker_x\":null,\"confidence\":\"unknown\"";
     Checkpoint(s);
-    if (lost && !m.core_lost && std::string_view(p.layer) == "core") {
+    const bool first_fail_fast = lost && !m.core_loss.triggered && IsFailFastLoss(p);
+    if (first_fail_fast) {
+        m.core_loss.triggered = true;
+        m.core_loss.wave = m.wave;
+        m.core_loss.clock = m.now.clock;
+        m.core_loss.row = p.row;
+        m.core_loss.col = p.col;
+        m.core_loss.plant_type = (p.type == AIMITATOR ? p.imitater : p.type);
+        m.core_loss.cause = cause;
+        if (z) {
+            m.core_loss.has_attacker = true;
+            m.core_loss.attacker_type = z->type;
+            m.core_loss.attacker_wave = z->from_wave;
+            m.core_loss.attacker_x = z->x;
+        }
+    }
+    if (lost && std::string_view(p.layer) == "core" && (!m.core_lost || first_fail_fast)) {
         m.core_lost = true;
         Capture(m.cfg->sampling_rules, m.round, m.wave, m.now.clock);
     }
@@ -370,7 +409,9 @@ void Removed(AMainObject& b, const Plant& old, Pass pass) {
         return;
     }
     auto* raw = FindById(b.PlantArray(), b.PlantCountMax(), old.id);
-    bool grab = raw && raw->BungeeState() != 0;
+    // Lawn/Plant.h:20-25 PlantOnBungeeState: 1=GETTING_GRABBED_BY_BUNGEE (rescuable),
+    // 2=RISING_WITH_BUNGEE (lost).
+    bool grab = raw && raw->BungeeState() == 2;
     bool crushed = raw && raw->IsCrushed();
     // A failed Bungee grab can return the very same object to the board.
     // Suppress a second loss for that generation only.
@@ -394,7 +435,8 @@ void ObservePlants(AMainObject& b, Pass pass) {
         auto& raw = b.PlantArray()[i];
         auto& p = next[i];
         p.id = 0;
-        if (!Valid(raw, int(i)) || raw.IsCrushed() || raw.BungeeState() != 0 || raw.Hp() <= 0) continue;
+        // Lawn/Plant.h:20-25: only RISING_WITH_BUNGEE (2) counts as lost; state 1 is rescuable.
+        if (!Valid(raw, int(i)) || raw.IsCrushed() || raw.BungeeState() == 2 || raw.Hp() <= 0) continue;
         const Plant* old = i < m.plants.size() ? &m.plants[i] : nullptr;
         bool same = old && old->id == raw.Id();
         if (same) p = *old;
@@ -533,6 +575,18 @@ void Start(AMainObject& b, const RunConfig& cfg, int round) {
     m.checkpoints.pre.zombies.reserve(b.ZombieLimit());
     m.checkpoints.post.zombies.reserve(b.ZombieLimit());
     m.probes = cfg.sampling_rules.extra_probes;
+    if (cfg.has_fail_fast_cells) {
+        m.fail_fast_cells = cfg.fail_fast_cells;
+    } else {
+        for (const auto& cell : cfg.lineup_cells) {
+            if (!IsPurpleCardPlant(cell.plant)) continue;
+            std::pair<int, int> rc{cell.row, cell.col};
+            if (std::find(m.fail_fast_cells.begin(), m.fail_fast_cells.end(), rc) ==
+                m.fail_fast_cells.end()) {
+                m.fail_fast_cells.push_back(rc);
+            }
+        }
+    }
     m.now.Read(b);
     ObservePlants(b, Pass::Baseline);
 }
@@ -601,5 +655,31 @@ void Log(int round, bool error, const std::string& message) {
         m.now.Write(s);
     }
     WriteTelemetryLine(s.str() + "}");
+}
+
+bool CoreLossTriggered() {
+    return m.core_loss.triggered;
+}
+
+const CoreLossInfo& LastCoreLoss() {
+    return m.core_loss;
+}
+
+void WriteLossDetailJson(std::ostringstream& oss, const CoreLossInfo& info) {
+    oss << "{\"wave\":" << info.wave
+        << ",\"clock\":" << info.clock
+        << ",\"row\":" << info.row
+        << ",\"col\":" << info.col
+        << ",\"plant_type\":" << info.plant_type
+        << ",\"cause\":" << json::EscapeString(info.cause)
+        << ",\"attacker_type\":";
+    if (info.has_attacker) {
+        oss << info.attacker_type
+            << ",\"attacker_wave\":" << info.attacker_wave
+            << ",\"attacker_x\":" << info.attacker_x;
+    } else {
+        oss << "null,\"attacker_wave\":null,\"attacker_x\":null";
+    }
+    oss << "}";
 }
 } // namespace agent_pvz::telemetry

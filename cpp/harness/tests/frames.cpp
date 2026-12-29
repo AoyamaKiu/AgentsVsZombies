@@ -3,6 +3,7 @@
 #include "avz.h"
 #include "../telemetry.h"
 #include <cassert>
+#include <filesystem>
 #include <iostream>
 
 using namespace agent_pvz;
@@ -157,6 +158,22 @@ int main() {
     assert(Find("special", 102)->get("op_id")->as_int() == Find("plant", 100)->get("op_id")->as_int());
     assert(Find("special", 103)->get("parent_op_id")->as_int() == Find("wakeup", 102)->get("op_id")->as_int());
     assert(Find("plant_lost", 103) && !Find("incident_capture", 103)->get("ok")->as_bool());
+    // Default purple-card monitoring: ACOB_CANNON (47) at 1-1 triggers fail-fast.
+    assert(CoreLossTriggered());
+    const auto& loss1 = LastCoreLoss();
+    assert(loss1.wave == 2 && loss1.clock == 103 && loss1.row == 1 && loss1.col == 1);
+    assert(loss1.plant_type == ACOB_CANNON && loss1.cause == "crushed");
+    std::ostringstream detail_oss;
+    WriteLossDetailJson(detail_oss, loss1);
+    std::string detail_err;
+    json::Value detail_val;
+    assert(json::Parse(detail_oss.str(), detail_val, detail_err));
+    assert(detail_val.get("row")->as_int() == 1 && detail_val.get("col")->as_int() == 1);
+    assert(detail_val.get("plant_type")->as_int() == ACOB_CANNON);
+    assert(detail_val.get("cause")->str_val == "crushed");
+    assert(detail_val.get("attacker_type") != nullptr);
+    assert(detail_val.get("attacker_wave") != nullptr);
+    assert(detail_val.get("attacker_x") != nullptr);
     int owners = 0, cobs = 0;
     for (const auto& e : events) {
         if (e.get("event")->str_val != "op_impact" || e.get("clock")->as_int() != 103) continue;
@@ -266,13 +283,240 @@ int main() {
     Before(b);
     After(b);
     ++b.GameClock();
+    plants[2].BungeeState() = 2; // RISING_WITH_BUNGEE triggers loss
     ++b.Wave();
     Before(b);
     After(b);
     End(false);
     assert(Find("wave_refresh", 202)->get("trigger_mode")->str_val == "timeout");
     assert(Find("squished_special", 201));
-    auto* lost = Find("plant_lost", 201);
+    // BungeeState()==1 must NOT trigger loss; BungeeState()==2 triggers loss.
+    assert(!Find("plant_lost", 201));
+    auto* lost = Find("plant_lost", 202);
     assert(lost && lost->get("cause")->str_val == "bungee" && lost->get("confidence")->str_val == "high");
+    // APUMPKIN (armor) dying on a monitored cell must NOT trigger fail-fast.
+    assert(!CoreLossTriggered());
     assert(!Find("incident_capture", 201));
+
+    // ---- Fail-Fast synthetic tests ----
+    auto reset_plants = [&]() {
+        for (int i = 0; i < 10; ++i) {
+            plants[i].Id() = 0;
+            plants[i].Type() = 0;
+            plants[i].Row() = 0;
+            plants[i].Col() = 0;
+            plants[i].Hp() = 0;
+            plants[i].State() = 0;
+            plants[i].IsCrushed() = false;
+            plants[i].MRef<bool>(0x141) = false;
+            plants[i].BungeeState() = 0;
+            plants[i].MRef<int>(0x138) = 0;
+        }
+        for (int i = 0; i < 3; ++i) {
+            zombies[i].Id() = 0;
+            zombies[i].Type() = 0;
+            zombies[i].State() = 0;
+            zombies[i].MRef<uint32_t>(0x128) = 0;
+        }
+        for (int i = 0; i < 2; ++i) {
+            shots[i].Id() = 0;
+        }
+    };
+
+    // Helper to place a plant at 1-based (row, col).
+    auto add_rc = [&](int slot, int type, int row1, int col1, int hp = 300) -> APlant& {
+        auto& p = plants[slot];
+        p.Id() = 0x50000 + slot;
+        p.Type() = type;
+        p.Row() = row1 - 1;
+        p.Col() = col1 - 1;
+        p.Xi() = 40 + (col1 - 1) * 80;
+        p.HurtWidth() = 80;
+        p.Hp() = hp;
+        p.IsCrushed() = false;
+        p.MRef<bool>(0x141) = false;
+        p.BungeeState() = 0;
+        return p;
+    };
+
+    // FF-1: Independent Lily Pad and Flower Pot death do NOT trigger fail-fast.
+    events.clear();
+    reset_plants();
+    b.GameClock() = 300;
+    b.Wave() = 3;
+    b.RefreshCountdown() = 500;
+    RunConfig ff_cfg;
+    ff_cfg.sampling_rules.merge_window_cs = 0;
+    ff_cfg.lineup_cells.push_back({.row = 3, .col = 6, .base = BaseType::LilyPad, .plant = -1});
+    ff_cfg.lineup_cells.push_back({.row = 4, .col = 6, .base = BaseType::LilyPad, .plant = ALILY_PAD});
+    ff_cfg.lineup_cells.push_back({.row = 1, .col = 5, .base = BaseType::FlowerPot, .plant = -1});
+    ff_cfg.has_fail_fast_cells = true;
+    ff_cfg.fail_fast_cells = {{3, 6}, {4, 6}, {1, 5}};
+    add_rc(0, ALILY_PAD, 3, 6);
+    add_rc(1, ALILY_PAD, 4, 6);
+    add_rc(2, AFLOWER_POT, 1, 5);
+    Start(b, ff_cfg, 5);
+    ++b.GameClock();
+    plants[0].Id() = 0;
+    plants[1].Id() = 0;
+    plants[2].Id() = 0;
+    Before(b);
+    After(b);
+    End(false);
+    assert(!CoreLossTriggered());
+
+    // FF-2: Script Pass::Script shovel/replace of monitored cob does NOT trigger fail-fast.
+    events.clear();
+    reset_plants();
+    b.GameClock() = 310;
+    ff_cfg = RunConfig{};
+    ff_cfg.sampling_rules.merge_window_cs = 0;
+    ff_cfg.lineup_cells.push_back({.row = 2, .col = 1, .plant = ACOB_CANNON});
+    add_rc(0, ACOB_CANNON, 2, 1).State() = 37;
+    Start(b, ff_cfg, 6);
+    plants[0].Id() = 0; // removed during script pass
+    After(b);
+    ++b.GameClock();
+    Before(b);
+    After(b);
+    End(false);
+    assert(Find("script_removed", 310));
+    assert(!Find("plant_lost", 310));
+    assert(!CoreLossTriggered());
+
+    // FF-3: Monitored purple card BungeeState()==1 does NOT trigger; ==2 DOES trigger;
+    // rescue (1 -> 0) stays alive with zero false alarms.
+    events.clear();
+    reset_plants();
+    b.GameClock() = 320;
+    ff_cfg = RunConfig{};
+    ff_cfg.sampling_rules.merge_window_cs = 0;
+    ff_cfg.lineup_cells.push_back({.row = 3, .col = 6, .base = BaseType::LilyPad, .plant = ACATTAIL});
+    ff_cfg.lineup_cells.push_back({.row = 2, .col = 5, .plant = AGLOOM_SHROOM, .pumpkin = true});
+    auto& cattail = add_rc(0, ACATTAIL, 3, 6);
+    auto& gloom = add_rc(1, AGLOOM_SHROOM, 2, 5);
+    add_rc(2, APUMPKIN, 2, 5);
+    auto& b1 = zombies[0];
+    b1.Id() = 0x60000;
+    b1.Type() = ABUNGEE_ZOMBIE;
+    b1.MRef<uint32_t>(0x128) = gloom.Id();
+    Start(b, ff_cfg, 7);
+    // Pumpkin on monitored gloom cell dies -> NO fail-fast.
+    ++b.GameClock();
+    plants[2].Hp() = 0;
+    Before(b);
+    After(b);
+    assert(!CoreLossTriggered());
+    // Gloom grabbed (state 1) -> NO loss, NO fail-fast.
+    ++b.GameClock();
+    gloom.BungeeState() = 1;
+    Before(b);
+    After(b);
+    assert(Find("plant_lost", 321));
+    assert(!CoreLossTriggered());
+    // Gloom rescued (1 -> 0) -> still alive, NO fail-fast.
+    ++b.GameClock();
+    gloom.BungeeState() = 0;
+    Before(b);
+    After(b);
+    assert(!Find("plant_lost", 322) && !CoreLossTriggered());
+    // Cattail (43) grabbed (state 1) -> NO fail-fast, then state 2 -> TRIGGERS fail-fast!
+    b1.MRef<uint32_t>(0x128) = cattail.Id();
+    ++b.GameClock();
+    cattail.BungeeState() = 1;
+    Before(b);
+    After(b);
+    assert(!CoreLossTriggered());
+    ++b.GameClock();
+    cattail.BungeeState() = 2;
+    Before(b);
+    After(b);
+    End(false);
+    assert(!Find("plant_lost", 324));
+    assert(Find("plant_lost", 325));
+    assert(CoreLossTriggered());
+    assert(LastCoreLoss().row == 3 && LastCoreLoss().col == 6);
+    assert(LastCoreLoss().plant_type == ACATTAIL);
+    assert(LastCoreLoss().cause == "bungee");
+    assert(LastCoreLoss().has_attacker && LastCoreLoss().attacker_type == ABUNGEE_ZOMBIE);
+
+    // FF-4: Explicit empty fail_fast_cells [] disables monitoring even for purple cards.
+    events.clear();
+    reset_plants();
+    b.GameClock() = 340;
+    ff_cfg = RunConfig{};
+    ff_cfg.sampling_rules.merge_window_cs = 0;
+    ff_cfg.has_fail_fast_cells = true;
+    ff_cfg.fail_fast_cells.clear();
+    ff_cfg.lineup_cells.push_back({.row = 1, .col = 1, .plant = ACOB_CANNON});
+    add_rc(0, ACOB_CANNON, 1, 1);
+    Start(b, ff_cfg, 8);
+    ++b.GameClock();
+    plants[0].IsCrushed() = true;
+    Before(b);
+    After(b);
+    End(false);
+    assert(Find("plant_lost", 341));
+    assert(!CoreLossTriggered());
+
+    // FF-5: Custom fail_fast_cells adds non-purple core plant and excludes removed purple card.
+    events.clear();
+    reset_plants();
+    b.GameClock() = 350;
+    ff_cfg = RunConfig{};
+    ff_cfg.sampling_rules.merge_window_cs = 0;
+    ff_cfg.has_fail_fast_cells = true;
+    ff_cfg.fail_fast_cells = {{2, 4}};
+    ff_cfg.lineup_cells.push_back({.row = 1, .col = 1, .plant = ACOB_CANNON});
+    ff_cfg.lineup_cells.push_back({.row = 2, .col = 4, .plant = AUMBRELLA_LEAF});
+    add_rc(0, ACOB_CANNON, 1, 1);
+    add_rc(1, AUMBRELLA_LEAF, 2, 4);
+    Start(b, ff_cfg, 9);
+    // Removed purple card (1, 1) dies -> NO fail-fast.
+    ++b.GameClock();
+    plants[0].Id() = 0;
+    Before(b);
+    After(b);
+    assert(!CoreLossTriggered());
+    // Added non-purple core plant (2, 4) dies -> TRIGGERS fail-fast.
+    ++b.GameClock();
+    plants[1].Id() = 0;
+    Before(b);
+    After(b);
+    End(false);
+    assert(Find("plant_lost", 351));
+    assert(CoreLossTriggered());
+    assert(LastCoreLoss().row == 2 && LastCoreLoss().col == 4);
+    assert(LastCoreLoss().plant_type == AUMBRELLA_LEAF);
+
+    // FF-6: LoadRunConfig parses fail_on_core_loss and fail_fast_cells (omitted vs [] vs list).
+    {
+        auto tmp_dir = std::filesystem::temp_directory_path();
+        auto write_and_load = [&](const std::string& name, const std::string& content, RunConfig& out) {
+            auto p = tmp_dir / name;
+            std::ofstream ofs(p, std::ios::binary | std::ios::trunc);
+            ofs << content;
+            ofs.close();
+            SetEnvironmentVariableA("AGENT_PVZ_RUN_CONFIG", p.string().c_str());
+            std::string err;
+            bool ok = LoadRunConfig(out, err);
+            std::filesystem::remove(p);
+            return ok;
+        };
+        RunConfig parsed;
+        assert(write_and_load("ff_omit.json", "{}", parsed));
+        assert(parsed.fail_on_core_loss == true && parsed.has_fail_fast_cells == false);
+
+        assert(write_and_load("ff_empty.json", "{\"fail_on_core_loss\":false,\"fail_fast_cells\":[]}", parsed));
+        assert(parsed.fail_on_core_loss == false && parsed.has_fail_fast_cells == true && parsed.fail_fast_cells.empty());
+
+        assert(write_and_load("ff_list.json", "{\"fail_fast_cells\":[[2,3],[6,4],[2,3]]}", parsed));
+        assert(parsed.fail_on_core_loss == true && parsed.has_fail_fast_cells == true);
+        assert(parsed.fail_fast_cells.size() == 2);
+        assert(parsed.fail_fast_cells[0].first == 2 && parsed.fail_fast_cells[0].second == 3);
+        assert(parsed.fail_fast_cells[1].first == 6 && parsed.fail_fast_cells[1].second == 4);
+
+        assert(!write_and_load("ff_bad.json", "{\"fail_fast_cells\":\"bad\"}", parsed));
+        SetEnvironmentVariableA("AGENT_PVZ_RUN_CONFIG", nullptr);
+    }
 }

@@ -27,6 +27,96 @@ _CONFIDENCE = {"high": "高", "low": "低", "unknown": "未知"}
 
 _LAYERS = {"core": "核心", "support": "支撑", "armor": "护甲"}
 
+# SeedType (0..47) Chinese display names matching:
+# https://github.com/ruslan831/PlantsVsZombies-decompilation/blob/master/ConstEnums.h#L1010-L1060
+PLANT_NAMES_ZH: dict[int, str] = {
+    0: "豌豆射手",
+    1: "向日葵",
+    2: "樱桃炸弹",
+    3: "坚果",
+    4: "土豆地雷",
+    5: "寒冰射手",
+    6: "大嘴花",
+    7: "双发射手",
+    8: "小喷菇",
+    9: "阳光菇",
+    10: "大喷菇",
+    11: "墓碑吞噬者",
+    12: "魅惑菇",
+    13: "胆小菇",
+    14: "寒冰菇",
+    15: "毁灭菇",
+    16: "睡莲",
+    17: "窝瓜",
+    18: "三线射手",
+    19: "缠绕海草",
+    20: "火爆辣椒",
+    21: "地刺",
+    22: "火炬树桩",
+    23: "高坚果",
+    24: "海蘑菇",
+    25: "路灯花",
+    26: "仙人掌",
+    27: "三叶草",
+    28: "双向射手",
+    29: "杨桃",
+    30: "南瓜头",
+    31: "磁力菇",
+    32: "卷心菜投手",
+    33: "花盆",
+    34: "玉米投手",
+    35: "咖啡豆",
+    36: "大蒜",
+    37: "叶子保护伞",
+    38: "金盏花",
+    39: "西瓜投手",
+    40: "机枪射手",
+    41: "双子向日葵",
+    42: "忧郁菇",
+    43: "香蒲",
+    44: "冰瓜",
+    45: "吸金磁",
+    46: "地刺王",
+    47: "玉米炮",
+}
+
+
+def plant_name(plant_type: int | None) -> str:
+    if plant_type is None:
+        return "未知植物"
+    if type(plant_type) is int and plant_type in PLANT_NAMES_ZH:
+        return PLANT_NAMES_ZH[plant_type]
+    return f"植物#{plant_type}"
+
+
+def format_loss_reason_zh(loss_reason: str | None, loss_detail: dict | None = None,
+                          *, scene: str | None = None, include_attacker: bool = False) -> str | None:
+    """Format a plain-text Chinese loss reason line (zero Emoji, GBK-safe)."""
+    if not loss_reason:
+        return None
+    if loss_reason == "core_lost":
+        if isinstance(loss_detail, dict):
+            wave = loss_detail.get("wave", "?")
+            clock = loss_detail.get("clock", "?")
+            row = loss_detail.get("row", "?")
+            col = loss_detail.get("col", "?")
+            pname = plant_name(loss_detail.get("plant_type"))
+            cause = _CAUSES.get(loss_detail.get("cause"), "原因不明")
+            text = f"战败：核心损坏早停（w{wave} / {clock} cs {row}-{col} {pname} {cause}）"
+            if include_attacker and loss_detail.get("attacker_type") is not None:
+                attacker = zombie_name(loss_detail["attacker_type"])
+                awave = format_wave_label(loss_detail.get("attacker_wave"), scene)
+                text += f"，攻击者 {attacker}（出生波 {awave}）"
+            return text
+        return "战败：核心损坏早停"
+    if loss_reason == "brains_eaten":
+        if isinstance(loss_detail, dict) and ("wave" in loss_detail or "clock" in loss_detail):
+            wave = loss_detail.get("wave", "?")
+            clock = loss_detail.get("clock", "?")
+            return f"战败：僵尸进屋（w{wave} / {clock} cs）"
+        return "战败：僵尸进屋"
+    return f"战败：{loss_reason}"
+
 
 def format_wave_label(wave, scene=None, total_waves=20):
     # https://github.com/ruslan831/PlantsVsZombies-decompilation/blob/325b2229a7225d73870bb69322eefcda3a45bf8d/Lawn/Board.cpp#L4826-L5000
@@ -125,11 +215,16 @@ def _details(r, scene):
 
 def format_battle_report_zh(report: BattleReport) -> str:
     s = report.session
+    scene = s.get("scene_name")
     result = _RESULTS.get(s["result"], s["result"])
     sun = "未知" if s["sun_delta"] is None else f"{s['sun_delta']:+d}"
     lines = ["# 战斗报告", "",
              f"会话{result}，共 {s['total_waves']} 波，新增 {s.get('total_flags', '?')} 旗，阳光变化 {sun}，"
              f"核心损失 {s['core_losses']} 株。"]
+    session_loss = format_loss_reason_zh(s.get("loss_reason"), s.get("loss_detail"),
+                                         scene=scene, include_attacker=True)
+    if session_loss:
+        lines.append(session_loss)
     lines.extend(f"- {warning}" for warning in report.warnings)
     for r in report.rounds:
         result = _RESULTS.get(r["result"], r["result"])
@@ -141,7 +236,11 @@ def format_battle_report_zh(report: BattleReport) -> str:
             after = r["flags_after"] if r["flags_after"] is not None else "?"
             lines.append(f"{r['waves']} 波，旗数 {before} → {after}，阳光变化 {sun}，"
                          f"核心损失 {r['core_losses']} 株。")
-        lines.extend(f"- {line}" for line in _details(r, s.get("scene_name")))
+        round_loss = format_loss_reason_zh(r.get("loss_reason"), r.get("loss_detail"),
+                                           scene=scene, include_attacker=True)
+        if round_loss:
+            lines.append(f"- {round_loss}")
+        lines.extend(f"- {line}" for line in _details(r, scene))
     return "\n".join(lines)
 
 

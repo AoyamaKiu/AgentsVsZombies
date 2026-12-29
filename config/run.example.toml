@@ -1,0 +1,57 @@
+# 统一运行配置示例（支持 .toml 与 .json）
+# 用法：avz-agent run --run-config config/run.example.toml
+# 优先级：CLI 显式参数 > --run-config 文件 > workspace.toml > 内置默认值
+# 说明：script、workspace 与 sampling_rules 文件路径若为相对路径，均相对本配置文件所在目录解析。
+
+# 策略工作区与脚本入口（指定 workspace 时自动读取其 workspace.toml 并归档运行产物）
+# workspace = "../workspaces/demo"
+script = "path/to/strategy.cpp"
+lineup = "0,2c 2 3 1 0,2a 2 5 1 0"
+
+# 基础运行参数
+rounds = 3
+speed = 5.0
+zombie_mode = "average" # 可选：average 或 internal
+# zombies = [0, 2, 16, 23, 32] # 也支持字符串形式 "0,2,16,23,32"
+
+# 游戏环境控制
+unlimited_sun = false
+auto_collect = true
+background_running = true
+reset_lineup_each_round = false
+reset_cobs_each_round = true
+capture_avz_logger = true
+stage_save = true
+launch_if_needed = true
+
+# 超时预算（单位：秒；0 表示关闭对应超时）
+# timeout = 600
+# idle_timeout = 180
+
+# 核心损坏早停（Fail-Fast）
+# 默认监控阵型中全部紫卡本体（SeedType 40..47：机枪、双子、忧郁、香蒲、冰瓜、吸金、地刺王、玉米炮）
+# 南瓜壳、空莲叶、花盆与 Script 阶段主动铲种不会触发早停；玉米炮右半格自动归一到左侧炮尾格。
+fail_on_core_loss = true
+# fail_fast_add = ["2-3", "6-3"]    # 追加监控的非紫卡关键格（1 起坐标，也支持 [[2, 3], [6, 3]] 或 "2-3,6-3"）
+# fail_fast_remove = ["3-5"]        # 从默认紫卡监控中剔除的格子
+
+# 事故截图开关（也可直接写在下方 [sampling_rules] 中）
+capture_incidents = false
+max_incidents = 5
+
+# 采样规则：可直接写嵌套表，也可改为外部 JSON 文件路径字符串（如 sampling_rules = "rules.json"）
+[sampling_rules]
+merge_window_cs = 5
+damage_merge_window_cs = 50
+# extra_probes = [{ wave = 10, rel_t = 450, label = "check_landing" }]
+# compound_ops = [{ label = "PD", round_index = 1, op_ids = [1, 2] }]
+
+[sampling_rules.diagnostics]
+enabled = true
+density_threshold = 15
+use_default_blacklist = true
+extra_blacklist = []
+unblacklist = []
+auto_rear_blacklist = true
+auto_firezone_filter = true
+frontline_safety_px = 80

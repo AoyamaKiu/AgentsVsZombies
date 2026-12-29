@@ -35,11 +35,13 @@ i686-w64-mingw32-clang++.exe -shared -m32 -fexperimental-library -static-libgcc 
 
 ## 帧内遥测配置
 
-`runtime.runner.SessionOptions` 可传入 `capture_avz_logger` 与 `sampling_rules`。下面是 `run_config.json` 的增量示例。未提供时默认启用采样与日志转发，合并窗为 5 cs，探针列表与截图目录为空，截图关闭，最多尝试 5 次。
+`runtime.runner.SessionOptions` 可传入 `capture_avz_logger` 与 `sampling_rules`。下面是 `run_config.json` 的增量示例。未提供时默认启用采样、日志转发与核心损坏早停，合并窗为 5 cs，探针列表与截图目录为空，截图关闭，最多尝试 5 次。
 
 ```json
 {
   "capture_avz_logger": true,
+  "fail_on_core_loss": true,
+  "fail_fast_cells": [[3, 1], [3, 6]],
   "sampling_rules": {
     "enabled": true,
     "merge_window_cs": 5,
@@ -58,9 +60,30 @@ i686-w64-mingw32-clang++.exe -shared -m32 -fexperimental-library -static-libgcc 
 - `BeforeTick<-10000>` 读取上次原生更新结果，`AfterTick<10000>` 比较同一时钟内脚本造成的变化。首帧由 `EnterFight` 建立基线。每轮按 `GameClock` 去重，普通帧只更新内存。探针在脚本执行后按 `ANowTime(wave)` 精确匹配，每轮每条至多触发一次。负时刻要求 AvZ 已知该波刷新时间。
 - 启用截图并设置 ASCII 目录后，每轮首次 `core` 损失和战败各触发一次，同一轮同一时钟共用一次尝试。上限按会话计算，含失败。游戏线程只复制客户区像素，后台写入 24 位无压缩 BMP，回合结束前收齐结果。最小化、无效窗口或 GDI 错误会记录失败。遮挡或渲染模式也可能影响像素内容。
 
+## 核心损坏早停
+
+脚手架默认在核心植物本体损失时立即结束当前轮次并退回主界面，避免无效耗时并保留事故现场。该机制依赖 `sampling_rules.enabled = true`。
+
+| 参数名 | 类型 | 必填 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `fail_on_core_loss` | `bool` | 否 | 默认 `true`；设为 `false` 时仅记录异常而不提前结束轮次 |
+| `fail_fast_cells` | `array` | 否 | 1 起坐标数组 `[[row, col], ...]`；显式提供（含空数组 `[]`）时严格按该集合监控，省略或为 `null` 时自动取 `lineup_cells` 中紫卡本体（`40..47`，对应 `SEED_GATLINGPEA` 至 `SEED_COBCANNON`） |
+
+判定与执行规则如下：
+
+- 仅当受监控格上的主植物本体（`layer == "core"`）在原生帧移除时触发早停。南瓜壳（`APUMPKIN`）、空莲叶（`ALILY_PAD`）、空花盆（`AFLOWER_POT`）与一次性操作卡及咖啡豆均不触发早停。香蒲（`ACATTAIL = 43`）作为单对象紫卡直接按本体判定。
+- 脚本执行阶段（`Pass::Script`）主动铲除或替换植物记录为 `script_removed`，不触发早停。
+- 蹦极抓取依据 `Lawn/Plant.h` 的 `PlantOnBungeeState` 区分：`1`（`GETTING_GRABBED_BY_BUNGEE`）仍可被冰或伞救回，不判定损失与早停；仅 `2`（`RISING_WITH_BUNGEE`）或对象失效、被压扁、血量 `<= 0` 时判定损失。
+- `BeforeTick` 检出受监控本体损失时，先记录 `anomaly` 与 `CoreLossInfo` 并调用 `Capture()` 抓取现场像素。随后 `AfterTick` 在 `telemetry::After` 之后检测到 `fail_on_core_loss && CoreLossTriggered()` 时，写入 `loss_reason = "core_lost"` 并调用 `FinishRound()` 刷盘快照、等待后台截图收尾，再经 `ForceBackToMain()` 退回主菜单并输出 `session_end`。
+
 ## JSONL 读取约定
 
-每行独立 UTF-8 JSON，逐行刷新。原有 `session_start / round_start / wave / round_end / session_end` 保持原字段。新事件共有 `event, round_index, wave, clock`。时钟单位为 cs，行列从 1 起，波前 `wave=0`。快照合并与后台截图可能延迟落盘，离线按 `(round_index, clock)` 稳定排序。对象 ID 为含代次的无符号 32 位整数，操作按 `(round_index, op_id)` 关联。
+每行独立 UTF-8 JSON，逐行刷新。原有 `session_start / round_start / wave` 保持原字段；`round_end` 与 `session_end` 在战败（`result == "loss"`）时新增 `loss_reason` 与 `loss_detail` 字段，非战败省略：
+
+- `loss_reason`：`"core_lost"`（核心损坏早停）或 `"brains_eaten"`（僵尸进房）。
+- `loss_detail`：`core_lost` 时为对象 `{wave, clock, row, col, plant_type, cause, attacker_type, attacker_wave, attacker_x}`，无攻击者时攻击者三项为 `null`；`brains_eaten` 时为 `null`。
+
+新事件共有 `event, round_index, wave, clock`。时钟单位为 cs，行列从 1 起，波前 `wave=0`。快照合并与后台截图可能延迟落盘，离线按 `(round_index, clock)` 稳定排序。对象 ID 为含代次的无符号 32 位整数，操作按 `(round_index, op_id)` 关联。
 
 | 事件 | 字段与语义 |
 | :--- | :--- |
@@ -68,7 +91,7 @@ i686-w64-mingw32-clang++.exe -shared -m32 -fexperimental-library -static-libgcc 
 | `op_placed` 的 `kind=plant / script_removed` | `op_id, plant_id, type, row, col, imitater`。基线已有的操作植物带 `baseline=true`。模仿者使用目标类型，变身沿用操作号。铲除或替换产生独立操作，原植物已有操作号时附 `parent_op_id`。 |
 | `op_impact` 的 `kind=special / squished_special / squash / wakeup` | `op_id, plant_id, type, row, col`。咖啡豆唤醒另含 `woken_plant_id`，蘑菇后续生效的 `parent_op_id` 指向咖啡豆。清醒灰烬受压会直接消失，提前生效由倒计时、消失与攻击范围推断。 |
 | `wave_refresh` | `wave` 为新波，`previous_wave, actual_len_cs` 描述刚结束的波，首波记录波前时长。`trigger_mode=hp_threshold / timeout / script_forced`，`trigger_clock` 记录原生跳到 200、自然降到 200 或脚本修改时刻，未观察到时取刷新时钟。资源为 `sun, cob_cds:[[cob_id,row,col,cd_cs]], card_cds:{AvZ卡号字符串:cd_cs}, stored_ice_cells:[[row,col]], zombies`。 |
-| `anomaly` 的 `kind=plant_lost / plant_damaged` | `plant_id, type, row, col, layer, hp, cause, confidence, attacker_type, attacker_wave, attacker_x, zombies`。层为 `core / armor / support`，损失时 HP 取最后存活值。伤害另含 `damage, first_clock, last_clock`，超过合并窗未继续受伤、回血、移除或轮末时结算。原因有 `bungee / crushed / eating / hammer / drive_over / unknown`。蹦极目标 ID 命中为 `high`，同行攻击区推断为 `low`，未知为 `unknown` 且攻击者三字段为 null。 |
+| `anomaly` 的 `kind=plant_lost / plant_damaged` | `plant_id, type, row, col, layer, hp, cause, confidence, attacker_type, attacker_wave, attacker_x, zombies`。层为 `core / armor / support`，损失时 HP 取最后存活值。伤害另含 `damage, first_clock, last_clock`，超过合并窗未继续受伤、回血、移除或轮末时结算。原因有 `bungee / crushed / eating / hammer / drive_over / unknown`。蹦极仅在 `BungeeState() == 2` 时判定损失且置信度为 `high`，同行攻击区推断为 `low`，未知为 `unknown` 且攻击者三字段为 `null`。 |
 | `anomaly` 的 `kind=avz_warn / avz_error` | `message` 立即写出。当前战斗帧已有采样时附 `zombies`。 |
 | `extra_probe` | `wave, rel_t, label, zombies`，波次按探针配置。 |
 | `incident_capture` | `incident_id, incident_clock, capture_clock, bmp_path, width, height, ok, error`。文件名为 `r<round>_w<wave>_c<clock>.bmp`。成功时 `error` 为空字符串。 |
@@ -81,7 +104,7 @@ i686-w64-mingw32-clang++.exe -shared -m32 -fexperimental-library -static-libgcc 
 
 ## 离线帧测试
 
-`harness/tests/frames.cpp` 使用 AvZ 的真实结构访问器和合成内存，不启动游戏。用 Python `subprocess.run` 调用上述 i686 编译器，传入 `-std=c++20 -m32 -fexperimental-library -static -Wall -O2 -Icpp/harness/tests -I<avz>/inc cpp/harness/tests/frames.cpp cpp/harness/telemetry.cpp cpp/harness/incident.cpp -lgdi32 -luser32 -o <临时目录>/frames.exe` 后运行产物。测试专用头目录只用于此目标。生产构建由 `builder.py` 自动收集 `cpp/harness/` 顶层所有 `.cpp`。
+`harness/tests/frames.cpp` 使用 AvZ 的真实结构访问器和合成内存，不启动游戏，覆盖双点观测、操作关联、快照合并、紫卡默认早停、南瓜壳与莲叶花盆过滤、脚本主动铲炮过滤、蹦极状态 `1/2` 判定、自定义 `fail_fast_cells` 与 `LoadRunConfig` 解析。用 Python `subprocess.run` 调用上述 i686 编译器，传入 `-std=c++20 -m32 -fexperimental-library -static -Wall -O2 -Icpp/harness/tests -I<avz>/inc cpp/harness/tests/frames.cpp cpp/harness/telemetry.cpp cpp/harness/incident.cpp -lgdi32 -luser32 -o <临时目录>/frames.exe` 后运行产物。测试专用头目录只用于此目标。生产构建由 `builder.py` 自动收集 `cpp/harness/` 顶层所有 `.cpp`。
 
 ## 上游代码与偏移溯源
 

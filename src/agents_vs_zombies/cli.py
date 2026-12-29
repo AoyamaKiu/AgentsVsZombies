@@ -19,7 +19,12 @@ from agents_vs_zombies.diagnostics import (
 from agents_vs_zombies.parser import encode_lineup_code, parse_lineup, render_lineup_grid
 from agents_vs_zombies.deps import VALID_PROFILES, get_dependency_status, sync_dependencies
 from agents_vs_zombies.paths import find_repo_root
-from agents_vs_zombies.runtime.workspace import init_workspace, load_workspace
+from agents_vs_zombies.runtime.workspace import (
+    init_workspace,
+    load_run_config_file,
+    load_workspace,
+    merge_run_overrides,
+)
 from agents_vs_zombies.runtime.config import (
     format_doctor_report,
     load_runtime_config,
@@ -28,6 +33,7 @@ from agents_vs_zombies.runtime.config import (
 from agents_vs_zombies.runtime.runner import (
     SessionOptions,
     format_session_summary,
+    parse_cells_arg,
     parse_zombies_arg,
     run_session,
 )
@@ -269,6 +275,60 @@ def _cmd_diagnose(args: argparse.Namespace) -> int:
     return 0
 
 
+def _collect_cli_run_overrides(args: argparse.Namespace) -> dict:
+    overrides: dict = {}
+    if args.workspace is not None:
+        overrides["workspace"] = Path(args.workspace)
+    if args.script is not None:
+        overrides["script"] = Path(args.script)
+    if args.lineup is not None:
+        overrides["lineup"] = args.lineup
+    if args.rounds is not None:
+        overrides["rounds"] = args.rounds
+    if args.speed is not None:
+        overrides["speed"] = args.speed
+    if args.zombies is not None:
+        overrides["zombies"] = parse_zombies_arg(args.zombies)
+    if args.zombie_mode is not None:
+        overrides["zombie_mode"] = args.zombie_mode
+    if args.timeout is not None:
+        overrides["timeout"] = args.timeout
+    if args.idle_timeout is not None:
+        overrides["idle_timeout"] = args.idle_timeout
+    if args.unlimited_sun:
+        overrides["unlimited_sun"] = True
+    if args.no_auto_collect:
+        overrides["auto_collect"] = False
+    if args.no_background:
+        overrides["background_running"] = False
+    if args.reset_lineup_each_round:
+        overrides["reset_lineup_each_round"] = True
+    if args.no_reset_cobs_each_round:
+        overrides["reset_cobs_each_round"] = False
+    if args.no_avz_logger:
+        overrides["capture_avz_logger"] = False
+    if args.no_stage_save:
+        overrides["stage_save"] = False
+    if args.no_launch:
+        overrides["launch_if_needed"] = False
+    if args.no_fail_on_core_loss:
+        overrides["fail_on_core_loss"] = False
+    if args.fail_fast_add is not None:
+        overrides["fail_fast_add"] = parse_cells_arg(args.fail_fast_add)
+    if args.fail_fast_remove is not None:
+        overrides["fail_fast_remove"] = parse_cells_arg(args.fail_fast_remove)
+    if args.sampling_rules is not None:
+        rules = json.loads(Path(args.sampling_rules).read_text(encoding="utf-8-sig"))
+        if not isinstance(rules, dict):
+            raise ValueError("--sampling-rules requires a JSON object")
+        overrides["sampling_rules"] = rules
+    if args.capture_incidents:
+        overrides["capture_incidents"] = True
+    if args.max_incidents is not None:
+        overrides["max_incidents"] = args.max_incidents
+    return overrides
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
     root = Path(args.root) if args.root else None
     config = load_runtime_config(
@@ -276,39 +336,43 @@ def _cmd_run(args: argparse.Namespace) -> int:
         config_path=Path(args.config) if args.config else None,
     )
     try:
-        workspace = load_workspace(args.workspace) if args.workspace else None
-        if not workspace and not (args.script and args.lineup):
+        # Precedence: CLI explicit args > --run-config > workspace.toml > built-in defaults
+        file_overrides = load_run_config_file(args.run_config) if args.run_config else {}
+        cli_overrides = _collect_cli_run_overrides(args)
+        ws_path = cli_overrides.get("workspace") or file_overrides.get("workspace")
+        workspace = load_workspace(ws_path) if ws_path else None
+        merged = merge_run_overrides(
+            workspace.run_options if workspace else None,
+            file_overrides,
+            cli_overrides,
+        )
+        script_path = merged.get("script") or (workspace.script_path if workspace else None)
+        lineup_input = merged.get("lineup") or (workspace.lineup_code if workspace else None)
+        if not script_path or not lineup_input:
             raise ValueError("run requires --workspace or both --script and --lineup")
-        rules = {}
-        if args.sampling_rules:
-            rules = json.loads(Path(args.sampling_rules).read_text(encoding="utf-8-sig"))
-            if not isinstance(rules, dict):
-                raise ValueError("--sampling-rules requires a JSON object")
-        if args.capture_incidents:
-            rules["capture_incidents"] = True
-        if args.max_incidents is not None:
-            rules["max_incidents"] = args.max_incidents
-        zombies = parse_zombies_arg(args.zombies)
         options = SessionOptions(
-            script_path=Path(args.script) if args.script else workspace.script_path,
-            lineup_input=args.lineup or workspace.lineup_code,
-            rounds=args.rounds if args.rounds is not None else (workspace.rounds if workspace else 3),
-            speed=args.speed if args.speed is not None else (workspace.speed if workspace else 5.0),
-            sampling_rules=rules,
-            capture_avz_logger=not args.no_avz_logger,
+            script_path=Path(script_path),
+            lineup_input=lineup_input,
+            rounds=merged.get("rounds", workspace.rounds if workspace else 3),
+            speed=merged.get("speed", workspace.speed if workspace else 5.0),
+            sampling_rules=merged.get("sampling_rules", {}),
+            capture_avz_logger=merged.get("capture_avz_logger", True),
             workspace_dir=workspace.path if workspace else None,
-            unlimited_sun=args.unlimited_sun,
-            auto_collect=not args.no_auto_collect,
-            background_running=not args.no_background,
-            reset_lineup_each_round=args.reset_lineup_each_round,
-            reset_cobs_each_round=not args.no_reset_cobs_each_round,
-            zombie_mode=args.zombie_mode,
-            zombies=zombies,
-            timeout_sec=args.timeout,
-            idle_timeout_sec=args.idle_timeout,
+            unlimited_sun=merged.get("unlimited_sun", False),
+            auto_collect=merged.get("auto_collect", True),
+            background_running=merged.get("background_running", True),
+            reset_lineup_each_round=merged.get("reset_lineup_each_round", False),
+            reset_cobs_each_round=merged.get("reset_cobs_each_round", True),
+            zombie_mode=merged.get("zombie_mode", "average"),
+            zombies=merged.get("zombies", ()),
+            timeout_sec=merged.get("timeout"),
+            idle_timeout_sec=merged.get("idle_timeout"),
+            fail_on_core_loss=merged.get("fail_on_core_loss", True),
+            fail_fast_add=merged.get("fail_fast_add", ()),
+            fail_fast_remove=merged.get("fail_fast_remove", ()),
             force_rebuild_base=args.rebuild_base,
-            stage_save=not args.no_stage_save,
-            launch_if_needed=not args.no_launch,
+            stage_save=merged.get("stage_save", True),
+            launch_if_needed=merged.get("launch_if_needed", True),
             dry_run=args.dry_run,
         )
         summary = run_session(config, options)
@@ -466,18 +530,25 @@ def build_parser() -> argparse.ArgumentParser:
         "run",
         help="Build a pure AvZ2 script with the decoupled harness and run it in PvZ.",
     )
-    run_p.add_argument("--workspace", metavar="PATH", help="Use workspace defaults and archive this run.")
+    run_p.add_argument(
+        "--run-config",
+        metavar="PATH",
+        default=None,
+        help="Unified TOML/JSON run configuration file (CLI > --run-config > workspace.toml > defaults).",
+    )
+    run_p.add_argument("--workspace", metavar="PATH", default=None, help="Use workspace defaults and archive this run.")
     run_p.add_argument("--capture-incidents", action="store_true")
-    run_p.add_argument("--max-incidents", type=int, metavar="N")
-    run_p.add_argument("--sampling-rules", metavar="JSON_PATH")
+    run_p.add_argument("--max-incidents", type=int, default=None, metavar="N")
+    run_p.add_argument("--sampling-rules", default=None, metavar="JSON_PATH")
     run_p.add_argument("--no-avz-logger", action="store_true")
-    run_p.add_argument("--script", help="Path to pure AvZ2 C++ strategy script.")
+    run_p.add_argument("--script", default=None, help="Path to pure AvZ2 C++ strategy script.")
     run_p.add_argument(
         "--lineup",
+        default=None,
         help="RFC 1437 lineup code, legacy lineup string, or preset name.",
     )
-    run_p.add_argument("--rounds", type=int, help="Override round count (standalone default: 3).")
-    run_p.add_argument("--speed", type=float, help="Override speed (standalone default: 5.0).")
+    run_p.add_argument("--rounds", type=int, default=None, help="Override round count (standalone default: 3).")
+    run_p.add_argument("--speed", type=float, default=None, help="Override speed (standalone default: 5.0).")
     run_p.add_argument("--unlimited-sun", action="store_true", help="Keep sun topped up to 8000.")
     run_p.add_argument("--no-auto-collect", action="store_true", help="Disable harness auto-collect.")
     run_p.add_argument(
@@ -496,9 +567,26 @@ def build_parser() -> argparse.ArgumentParser:
         help="Do not reset Cob Cannon ready state on subsequent rounds.",
     )
     run_p.add_argument(
+        "--no-fail-on-core-loss",
+        action="store_true",
+        help="Disable Fail-Fast early stop when a monitored core plant is lost.",
+    )
+    run_p.add_argument(
+        "--fail-fast-add",
+        default=None,
+        metavar="CELLS",
+        help="Extra 1-based cells to monitor for Fail-Fast, e.g. 2-3,6-3 (cob head normalizes to tail).",
+    )
+    run_p.add_argument(
+        "--fail-fast-remove",
+        default=None,
+        metavar="CELLS",
+        help="1-based cells to exclude from default purple-card Fail-Fast monitoring, e.g. 3-5,4-5.",
+    )
+    run_p.add_argument(
         "--zombie-mode",
         choices=("average", "internal"),
-        default="average",
+        default=None,
         help="Spawn distribution mode when --zombies is set (default: average).",
     )
     run_p.add_argument(

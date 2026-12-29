@@ -41,11 +41,39 @@ avz-agent init-workspace demo --lineup $code
 avz-agent run --workspace workspaces/demo --dry-run
 # 补全 script.cpp 并配置运行环境后执行
 avz-agent run --workspace workspaces/demo --capture-incidents --max-incidents 3
+# 使用统一运行配置文件避免超长命令行
+avz-agent run --run-config config/run.example.toml --dry-run
 $run = Get-ChildItem workspaces/demo/runs -Directory | Sort-Object LastWriteTime | Select-Object -Last 1
 avz-agent diagnose "$run/telemetry.jsonl" --lineup $code --json --output "$run/details.json"
 ```
 
-初始化拒绝覆盖同名目录。运行时显式传入的 `--script`、`--lineup`、`--rounds` 和 `--speed` 优先。编译、遥测和截图使用纯 ASCII 缓存路径。实跑结束后按本地时间归档，同秒重名时追加序号。胜利、战败、超时和进程退出均生成战报。`--dry-run` 仅生成配置。
+初始化拒绝覆盖同名目录。编译、遥测和截图使用纯 ASCII 缓存路径。实跑结束后按本地时间归档，同秒重名时追加序号。胜利、战败、超时和进程退出均生成战报。`--dry-run` 仅生成配置。
+
+## 统一运行配置
+
+`avz-agent run` 支持 `--run-config <PATH>`（兼容 `.toml` 与 `.json`），同时允许在 `workspace.toml` 中编写同名运行参数。完整模板见 [config/run.example.toml](../config/run.example.toml)。
+
+参数覆盖顺序从高到低为：CLI 显式参数 > `--run-config` 文件 > `workspace.toml` > 内置默认值。配置文件中的 `script`、`workspace` 与字符串形式的 `sampling_rules` 若为相对路径，均相对该配置文件所在目录解析。
+
+| 参数名 | 类型 | 必填 | 说明 |
+| --- | --- | :---: | --- |
+| `workspace` / `script` / `lineup` | 字符串 | 否 | 工作区目录、纯 `AvZ2` 脚本路径与阵型码（无 `workspace` 时需同时提供 `script` 与 `lineup`） |
+| `rounds` / `speed` | 整数 / 数值 | 否 | 轮数（默认 `3`）与倍速（独立运行默认 `5.0`，工作区默认 `3.0`） |
+| `zombies` / `zombie_mode` | 数组或字符串 / 字符串 | 否 | 指定出怪编号（`0..32`）及分配模式（`average` 或 `internal`） |
+| `unlimited_sun` / `auto_collect` / `background_running` | 布尔 | 否 | 无限阳光、自动收集与后台运行补丁开关 |
+| `reset_lineup_each_round` / `reset_cobs_each_round` | 布尔 | 否 | 跨轮次重置全阵或重置玉米炮就绪状态 |
+| `capture_avz_logger` / `stage_save` / `launch_if_needed` | 布尔 | 否 | 日志接管、空白存档投放与自动启动游戏开关 |
+| `timeout` / `idle_timeout` | 数值 | 否 | 总时限与静默时限（秒）；`0` 表示关闭 |
+| `fail_on_core_loss` | 布尔 | 否 | 核心损坏早停总开关，默认 `true` |
+| `fail_fast_add` / `fail_fast_remove` | 数组或字符串 | 否 | 1 起坐标增删列表（如 `["2-3", "6-3"]`、`[[2, 3]]` 或 `"2-3,6-3"`） |
+| `capture_incidents` / `max_incidents` | 布尔 / 整数 | 否 | 事故截图开关与单次会话截图上限 |
+| `sampling_rules` | 表或路径 | 否 | 采样与诊断过滤规则对象，或外部 JSON 文件路径 |
+
+## 核心损坏早停
+
+`fail_on_core_loss` 默认开启。未显式调整时，监控集合自动收集阵型中全部紫卡本体（`SeedType` `40..47`：机枪射手、双子向日葵、忧郁菇、香蒲、冰瓜、吸金磁、地刺王与玉米炮）的 1 起 `(row, col)` 坐标。南瓜壳、空莲叶、花盆及脚本主动铲种不触发早停。
+
+可通过 `--no-fail-on-core-loss` 关闭早停，或通过 `--fail-fast-add` / `--fail-fast-remove` 按坐标增减监控格。若坐标落到玉米炮右半格（炮头），工具链自动归一到左侧炮尾格。触发早停后，战报与 CLI 摘要统一输出「战败：核心损坏早停（wX / Y cs R-C 植物名 原因）」。
 
 ## 采样与判读
 

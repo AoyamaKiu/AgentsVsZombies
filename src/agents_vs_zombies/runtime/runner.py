@@ -23,11 +23,18 @@ from agents_vs_zombies.diagnostics import (
     DiagnosticFilterConfig, analyze_telemetry, format_battle_report_zh, format_hp_chunks_report_zh,
 )
 from agents_vs_zombies.diagnostics.analyzer import validate_compound_ops
+from agents_vs_zombies.diagnostics.report import format_loss_reason_zh
 from agents_vs_zombies.parser.lineup import SCENES, Lineup, parse_lineup
 from agents_vs_zombies.runtime.builder import BuildArtifacts, build_session
 from agents_vs_zombies.runtime.config import RuntimeConfig
 from agents_vs_zombies.runtime.saves import StageResult, get_scene_save_spec, stage_empty_save
 from agents_vs_zombies.runtime.workspace import archive_run, convert_incidents
+
+
+# Matches SEED_GATLINGPEA (40) through SEED_COBCANNON (47) in ConstEnums.h:
+# https://github.com/ruslan831/PlantsVsZombies-decompilation/blob/master/ConstEnums.h#L1052-L1059
+# 40 机枪, 41 双子, 42 忧郁, 43 香蒲, 44 冰瓜, 45 吸金, 46 地刺王, 47 玉米炮
+PURPLE_CARD_PLANTS: frozenset[int] = frozenset(range(40, 48))
 
 
 GAME_PROCESS_NAME = "popcapgame1.exe"
@@ -343,6 +350,9 @@ class SessionOptions:
     sampling_rules: dict | None = None
     workspace_dir: Path | None = None
     idle_timeout_sec: float | None = None
+    fail_on_core_loss: bool = True
+    fail_fast_add: tuple[tuple[int, int], ...] = ()
+    fail_fast_remove: tuple[tuple[int, int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -370,6 +380,8 @@ class SessionSummary:
     report_path: Path | None = None
     interrupted: bool = False
     timeout_reason: str | None = None
+    loss_reason: str | None = None
+    loss_detail: dict | None = None
 
     @property
     def ok(self) -> bool:
@@ -494,6 +506,11 @@ def build_run_config(
         raise ValueError("sampling_rules.damage_merge_window_cs exceeds C++ int range")
     if rules.get("capture_incidents") and not rules.get("incidents_dir"):
         rules = dict(rules, incidents_dir=(telemetry_path.parent / "incidents").as_posix())
+    fail_fast_cells = resolve_fail_fast_cells(
+        lineup,
+        add_cells=options.fail_fast_add,
+        remove_cells=options.fail_fast_remove,
+    )
     return {
         "capture_avz_logger": options.capture_avz_logger,
         "sampling_rules": rules,
@@ -508,9 +525,78 @@ def build_run_config(
         "reset_cobs_each_round": bool(options.reset_cobs_each_round),
         "zombie_mode": options.zombie_mode,
         "zombies": [int(z) for z in options.zombies],
+        "fail_on_core_loss": bool(options.fail_on_core_loss),
+        "fail_fast_cells": fail_fast_cells,
         "telemetry_path": telemetry_path.as_posix(),
         "lineup_cells": serialize_lineup_cells(lineup),
     }
+
+
+def _parse_cell_token(token: str) -> tuple[int, int]:
+    match = re.fullmatch(r"(\d+)-(\d+)", token.strip())
+    if not match:
+        raise ValueError(f"Invalid cell coordinate {token!r}; expected R-C (1-based)")
+    row, col = int(match.group(1)), int(match.group(2))
+    if row < 1 or col < 1:
+        raise ValueError(f"Cell coordinate must be 1-based positive: {token!r}")
+    return row, col
+
+
+def parse_cells_arg(raw) -> tuple[tuple[int, int], ...]:
+    """Parse 1-based cell coordinates from '2-3,6-3' or [[2, 3], '6-3']."""
+    if raw is None:
+        return ()
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            return ()
+        tokens = [tok for tok in re.split(r"[,\s;]+", text) if tok]
+        return tuple(_parse_cell_token(tok) for tok in tokens)
+    if isinstance(raw, (list, tuple)):
+        cells: list[tuple[int, int]] = []
+        for item in raw:
+            if isinstance(item, str):
+                cells.append(_parse_cell_token(item))
+            elif isinstance(item, (list, tuple)) and len(item) == 2:
+                row, col = item
+                if type(row) is not int or type(col) is not int:
+                    raise ValueError(f"Cell coordinate must contain integers: {item!r}")
+                if row < 1 or col < 1:
+                    raise ValueError(f"Cell coordinate must be 1-based positive: {item!r}")
+                cells.append((row, col))
+            else:
+                raise ValueError(f"Invalid cell coordinate entry: {item!r}")
+        return tuple(cells)
+    raise ValueError(f"Expected cell coordinate string or list, got {type(raw).__name__}")
+
+
+def resolve_fail_fast_cells(
+    lineup: Lineup,
+    add_cells: tuple[tuple[int, int], ...] | list = (),
+    remove_cells: tuple[tuple[int, int], ...] | list = (),
+) -> list[list[int]]:
+    """Resolve 1-based fail-fast cells from purple-card main plants plus add/remove overrides."""
+    def _normalize(cell: tuple[int, int]) -> tuple[int, int]:
+        row, col = cell
+        if type(row) is not int or type(col) is not int:
+            raise ValueError(f"Cell coordinate must contain integers: {cell!r}")
+        if not (1 <= row <= lineup.rows and 1 <= col <= 9):
+            raise ValueError(
+                f"Cell coordinate ({row}, {col}) outside {lineup.scene} board (1..{lineup.rows}, 1..9)"
+            )
+        anchor = lineup.cob_anchor(row, col)
+        return anchor if anchor is not None else (row, col)
+
+    cells: set[tuple[int, int]] = {
+        (row, col)
+        for row, col, cell in lineup.items()
+        if cell.plant in PURPLE_CARD_PLANTS
+    }
+    for item in add_cells:
+        cells.add(_normalize(item))
+    for item in remove_cells:
+        cells.discard(_normalize(item))
+    return [[row, col] for row, col in sorted(cells)]
 
 
 def parse_zombies_arg(raw: str | None) -> tuple[int, ...]:
@@ -681,6 +767,8 @@ class _WatchStatus:
     # Preserve the public six-element watch result for existing callers.
     interrupted: bool = False
     timeout_reason: str | None = None
+    loss_reason: str | None = None
+    loss_detail: dict | None = None
 
 
 def _interrupted_records(path: Path):
@@ -762,6 +850,7 @@ def _format_event_line(event: dict) -> str:
         "round_index",
         "wave",
         "result",
+        "loss_reason",
         "waves_completed",
         "flags_completed",
         "rounds_completed",
@@ -812,6 +901,9 @@ def format_session_summary(summary: SessionSummary) -> str:
         lines.append("[PASS] Session completed cleanly.")
     else:
         lines.append(f"[FAIL] Session ended with result={summary.result}.")
+        loss_line = format_loss_reason_zh(summary.loss_reason, summary.loss_detail)
+        if summary.result == "loss" and loss_line:
+            lines.append(f"[FAIL] {loss_line}")
     return "\n".join(lines)
 
 
@@ -1015,6 +1107,8 @@ def _execute_session(config: RuntimeConfig, options: SessionOptions, lineup: Lin
     total_flags = 0
     flags_before: int | None = None
     flags_after: int | None = None
+    loss_reason: str | None = None
+    loss_detail: dict | None = None
     if session_end is not None:
         result = str(session_end.get("result", "unknown"))
         completed = int(
@@ -1024,6 +1118,8 @@ def _execute_session(config: RuntimeConfig, options: SessionOptions, lineup: Lin
         total_flags = int(session_end.get("total_flags", 0))
         flags_before = session_end.get("flags_before")
         flags_after = session_end.get("flags_after")
+        loss_reason = session_end.get("loss_reason")
+        loss_detail = session_end.get("loss_detail")
     elif status.interrupted or process_exited:
         result = "aborted"
         completed = len(round_ends)
@@ -1033,6 +1129,14 @@ def _execute_session(config: RuntimeConfig, options: SessionOptions, lineup: Lin
     else:
         result = str(round_ends[-1].get("result", "unknown")) if round_ends else "unknown"
         completed = len(round_ends)
+
+    if loss_reason is None:
+        for rnd in reversed(round_ends):
+            if rnd.get("loss_reason"):
+                loss_reason = rnd.get("loss_reason")
+                if loss_detail is None and rnd.get("loss_detail") is not None:
+                    loss_detail = rnd.get("loss_detail")
+                break
 
     return SessionSummary(
         config_path=run_config_path,
@@ -1055,4 +1159,6 @@ def _execute_session(config: RuntimeConfig, options: SessionOptions, lineup: Lin
         exit_code=exit_code,
         dll_path=artifacts.session_dll,
         save_stage=save_stage,
+        loss_reason=loss_reason,
+        loss_detail=loss_detail,
     )

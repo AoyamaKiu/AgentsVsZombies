@@ -177,6 +177,7 @@ def _round(index, events, context, rules, warnings):
                 e.get("trigger_mode") == "timeout" or e.get("actual_len_cs", 0) >= 2500)
 
     return dict(round_index=index, result=end.get("result", "aborted"),
+                loss_reason=end.get("loss_reason"), loss_detail=end.get("loss_detail"),
                 waves=end.get("waves_completed", waves), flags_before=flags_before,
                 flags_after=end.get("flags_completed"), core_losses=losses,
                 sun_delta=suns[-1] - suns[0] if len(suns) >= 2 else None,
@@ -223,6 +224,13 @@ def analyze_events(events: Iterable[dict], lineup: Lineup | str | None = None, *
         session["scene_name"] = SCENES[scene]
     session.setdefault("result", fallback_result)
     session.setdefault("total_waves", sum(r["waves"] for r in rounds))
+    if session.get("loss_reason") is None:
+        for r in reversed(rounds):
+            if r.get("loss_reason"):
+                session["loss_reason"] = r["loss_reason"]
+                if session.get("loss_detail") is None and r.get("loss_detail") is not None:
+                    session["loss_detail"] = r["loss_detail"]
+                break
     session["core_losses"] = sum(r["core_losses"] for r in rounds)
     deltas = [r["sun_delta"] for r in rounds if r["round_index"]]
     session["sun_delta"] = sum(deltas) if deltas and None not in deltas else None

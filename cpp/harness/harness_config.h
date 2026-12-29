@@ -12,6 +12,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace agent_pvz {
@@ -74,10 +75,21 @@ struct RunConfig {
     // "average" (ASetZombieMode::AVERAGE) or "internal" (ASetZombieMode::INTERNAL).
     std::string zombie_mode = "average";
     std::vector<int> zombies;
+    // Fail-fast on monitored core plant loss.
+    bool fail_on_core_loss = true;
+    // True when JSON explicitly supplies fail_fast_cells (including []).
+    // When false, monitor purple card bodies (40..47) from lineup_cells.
+    bool has_fail_fast_cells = false;
+    std::vector<std::pair<int, int>> fail_fast_cells;
     std::string telemetry_path;
     std::string config_path;
     std::vector<LineupCell> lineup_cells;
 };
+
+// Matches ConstEnums.h:1052-1059 SEED_GATLINGPEA (40) .. SEED_COBCANNON (47).
+inline bool IsPurpleCardPlant(int plant) {
+    return plant >= 40 && plant <= 47;
+}
 
 inline std::string GetEnvString(const char* name) {
     DWORD needed = GetEnvironmentVariableA(name, nullptr, 0);
@@ -166,6 +178,31 @@ inline bool LoadRunConfig(RunConfig& cfg, std::string& err_out) {
     if (auto* v = root.get("background_running")) cfg.background_running = v->as_bool(true);
     if (auto* v = root.get("reset_lineup_each_round")) cfg.reset_lineup_each_round = v->as_bool(false);
     if (auto* v = root.get("reset_cobs_each_round")) cfg.reset_cobs_each_round = v->as_bool(true);
+    if (auto* v = root.get("fail_on_core_loss")) cfg.fail_on_core_loss = v->as_bool(true);
+    if (auto* v = root.get("fail_fast_cells"); v && !v->is_null()) {
+        if (!v->is_array()) {
+            err_out = "fail_fast_cells must be an array of [row, col]";
+            return false;
+        }
+        cfg.has_fail_fast_cells = true;
+        cfg.fail_fast_cells.clear();
+        for (const auto& item : v->arr_val) {
+            if (!item.is_array() || item.arr_val.size() != 2 ||
+                !item.arr_val[0].is_number() || !item.arr_val[1].is_number())
+                continue;
+            int r = item.arr_val[0].as_int(0);
+            int c = item.arr_val[1].as_int(0);
+            if (r < 1 || r > 6 || c < 1 || c > 9)
+                continue;
+            if (r != item.arr_val[0].num_val || c != item.arr_val[1].num_val)
+                continue;
+            std::pair<int, int> rc{r, c};
+            if (std::find(cfg.fail_fast_cells.begin(), cfg.fail_fast_cells.end(), rc) ==
+                cfg.fail_fast_cells.end()) {
+                cfg.fail_fast_cells.push_back(rc);
+            }
+        }
+    }
     if (auto* v = root.get("zombie_mode"); v && v->is_string()) cfg.zombie_mode = v->as_string("average");
     if (auto* v = root.get("telemetry_path"); v && v->is_string() && !v->str_val.empty()) {
         cfg.telemetry_path = v->str_val;

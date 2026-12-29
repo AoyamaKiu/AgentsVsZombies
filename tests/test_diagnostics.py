@@ -593,3 +593,52 @@ class WorkspaceTests(unittest.TestCase):
         self.assertIn("incidents/r1_w2_c9.png", (directory / "battle_report.md").read_text(encoding="utf-8"))
         self.assertIn("incidents/r1_w2_c9.png", (directory / "hp_chunks.md").read_text(encoding="utf-8"))
         self.assertTrue((directory / "incidents/r1_w2_c9.png").exists())
+
+    def test_core_loss_and_brains_eaten_battle_report(self):
+        detail = {
+            "wave": 12,
+            "clock": 435,
+            "row": 3,
+            "col": 6,
+            "plant_type": 42,
+            "cause": "eating",
+            "attacker_type": 32,
+            "attacker_wave": 11,
+            "attacker_x": 450.0,
+        }
+        events = [
+            dict(event="session_start", scene=2),
+            event("round_end", 435, result="loss", waves_completed=12,
+                  loss_reason="core_lost", loss_detail=detail),
+            dict(event="session_end", result="loss", rounds_completed=0, total_waves=12,
+                 loss_reason="core_lost", loss_detail=detail),
+        ]
+        report = analyze_events(events, LINEUP)
+        text = format_battle_report_zh(report)
+        self.assertIn("战败：核心损坏早停（w12 / 435 cs 3-6 忧郁菇 啃食）", text)
+        self.assertIn("红眼巨人", text)
+        self.assertTrue(all(ord(ch) < 0x1F000 for ch in text))
+
+        # Propagate loss_reason from round_end when session_end is absent.
+        truncated = analyze_events(events[:-1], LINEUP)
+        self.assertEqual(truncated.session["loss_reason"], "core_lost")
+        self.assertIn("战败：核心损坏早停（w12 / 435 cs 3-6 忧郁菇 啃食）",
+                      format_battle_report_zh(truncated))
+
+        # Non-purple custom plant added to fail_fast_cells + bungee cause.
+        bungee_detail = dict(wave=7, clock=300, row=2, col=1, plant_type=37, cause="bungee")
+        bungee_report = analyze_events([
+            event("round_end", 300, result="loss", waves_completed=7,
+                  loss_reason="core_lost", loss_detail=bungee_detail),
+        ], LINEUP)
+        self.assertIn("战败：核心损坏早停（w7 / 300 cs 2-1 叶子保护伞 蹦极抓取）",
+                      format_battle_report_zh(bungee_report))
+
+        # brains_eaten reason.
+        brains_report = analyze_events([
+            event("round_end", 900, result="loss", waves_completed=5,
+                  loss_reason="brains_eaten", loss_detail={"wave": 5, "clock": 900}),
+            dict(event="session_end", result="loss", rounds_completed=0, total_waves=5,
+                 loss_reason="brains_eaten", loss_detail={"wave": 5, "clock": 900}),
+        ], LINEUP)
+        self.assertIn("战败：僵尸进屋（w5 / 900 cs）", format_battle_report_zh(brains_report))

@@ -40,12 +40,21 @@ from agents_vs_zombies.runtime import (
 )
 from agents_vs_zombies.runtime.config import EXPECTED_SAVE_FILES
 from agents_vs_zombies.runtime.runner import (
+    PURPLE_CARD_PLANTS,
     ProcessWatcher,
     SessionSummary,
     find_process_pids,
     is_file_locked,
+    parse_cells_arg,
     release_stale_session_lock,
+    resolve_fail_fast_cells,
     watch_telemetry,
+)
+from agents_vs_zombies.runtime.workspace import (
+    init_workspace,
+    load_run_config_file,
+    load_workspace,
+    merge_run_overrides,
 )
 
 
@@ -257,6 +266,7 @@ class TestRunnerAndCLI(unittest.TestCase):
         self.assertTrue(payload["background_running"])
         self.assertFalse(payload["reset_lineup_each_round"])
         self.assertTrue(payload["reset_cobs_each_round"])
+        self.assertTrue(payload["fail_on_core_loss"])
         self.assertEqual(payload["zombie_mode"], "average")
         self.assertEqual(payload["zombies"], [0, 2, 16, 23, 32])
         self.assertEqual(payload["telemetry_path"], "C:/Temp/agent_pvz_build/session/telemetry.jsonl")
@@ -264,6 +274,12 @@ class TestRunnerAndCLI(unittest.TestCase):
         cells = payload["lineup_cells"]
         cobs = [c for c in cells if c["plant"] == 47]
         self.assertEqual(len(cobs), 24)
+        # PE24_CODE contains 24 Cob Cannons (47) + 1 Twin Sunflower (41) at 3-9.
+        expected_purple = sorted(
+            [c["row"], c["col"]] for c in cells if c["plant"] in PURPLE_CARD_PLANTS
+        )
+        self.assertEqual(payload["fail_fast_cells"], expected_purple)
+        self.assertEqual(len(payload["fail_fast_cells"]), 25)
         for cell in cells:
             self.assertIn(cell["row"], range(1, 7))
             self.assertIn(cell["col"], range(1, 10))
@@ -848,6 +864,247 @@ class TestRunnerAndCLI(unittest.TestCase):
             finally:
                 k32.CloseHandle(handle)
             self.assertFalse(is_file_locked(target))
+
+
+class TestFailFastAndRunConfig(unittest.TestCase):
+    def test_purple_card_defaults_and_cob_head_normalization(self):
+        self.assertEqual(PURPLE_CARD_PLANTS, frozenset(range(40, 48)))
+        # PE lineup with:
+        # 1-1 Gatling(40), 1-2 TwinSun(41), 2-3 Gloom(42)+Pumpkin(30),
+        # 3-1 Lily(16)+Cob(47) occupying 3-1 & 3-2,
+        # 3-3 Lily(16)+Cattail(43), 4-1 WinterMelon(44),
+        # 4-2 GoldMagnet(45), 5-1 Spikerock(46),
+        # plus non-purple: 2-1 Umbrella(37), 3-4 empty Lily(16), 5-2 Pumpkin(30) only.
+        raw = (
+            "0,"
+            "28 1 1 1 0,29 1 2 1 0,2a 2 3 1 0,1e 2 3 0 0,"
+            "10 3 1 0 0,2f 3 1 1 0,"
+            "10 3 3 0 0,2b 3 3 1 0,"
+            "2c 4 1 1 0,2d 4 2 1 0,2e 5 1 1 0,"
+            "25 2 1 1 0,10 3 4 0 0,1e 5 2 0 0"
+        )
+        lineup = parse_lineup(raw)
+        defaults = resolve_fail_fast_cells(lineup)
+        self.assertEqual(
+            defaults,
+            [[1, 1], [1, 2], [2, 3], [3, 1], [3, 3], [4, 1], [4, 2], [5, 1]],
+        )
+        # Adding cob head (3-2) normalizes to tail (3-1), deduplicating cleanly.
+        # Removing cob head (3-2) removes tail (3-1).
+        updated = resolve_fail_fast_cells(
+            lineup,
+            add_cells=[(2, 1), (3, 2), (2, 1)],
+            remove_cells=[(3, 2), (4, 2)],
+        )
+        self.assertEqual(
+            updated,
+            [[1, 1], [1, 2], [2, 1], [2, 3], [3, 3], [4, 1], [5, 1]],
+        )
+        # Removing everything yields empty list [] (explicitly preserved in run_config.json).
+        opts = SessionOptions(
+            script_path=Path("s.cpp"),
+            lineup_input=raw,
+            fail_on_core_loss=False,
+            fail_fast_remove=tuple(tuple(c) for c in defaults),
+        )
+        payload = build_run_config(lineup, opts, telemetry_path=Path("t.jsonl"))
+        self.assertFalse(payload["fail_on_core_loss"])
+        self.assertEqual(payload["fail_fast_cells"], [])
+        # Out-of-range check on 5-row DE board.
+        de_lineup = parse_lineup("2,2c 1 1 1 0")
+        with self.assertRaises(ValueError):
+            resolve_fail_fast_cells(de_lineup, add_cells=[(6, 1)])
+        with self.assertRaises(ValueError):
+            resolve_fail_fast_cells(de_lineup, remove_cells=[(1, 10)])
+
+    def test_parse_cells_arg(self):
+        self.assertEqual(parse_cells_arg(None), ())
+        self.assertEqual(parse_cells_arg("  "), ())
+        self.assertEqual(parse_cells_arg("2-3, 6-3;1-9 4-5"), ((2, 3), (6, 3), (1, 9), (4, 5)))
+        self.assertEqual(parse_cells_arg([[2, 3], "6-3", (1, 2)]), ((2, 3), (6, 3), (1, 2)))
+        for bad in ("0-1", "2,3", "abc", [True, 1], [[2, 3, 4]], 123, {"row": 1}):
+            with self.assertRaises(ValueError):
+                parse_cells_arg(bad)
+
+    def test_summary_renders_core_loss_and_brains_eaten(self):
+        detail = {
+            "wave": 12,
+            "clock": 435,
+            "row": 3,
+            "col": 6,
+            "plant_type": 42,
+            "cause": "eating",
+            "attacker_type": 32,
+            "attacker_wave": 11,
+            "attacker_x": 450.0,
+        }
+        summary = SessionSummary(
+            config_path=Path("cfg.json"),
+            telemetry_path=Path("t.jsonl"),
+            scene="PE",
+            game_mode=13,
+            target_rounds=3,
+            rounds_completed=0,
+            result="loss",
+            loss_reason="core_lost",
+            loss_detail=detail,
+        )
+        rendered = format_session_summary(summary)
+        self.assertIn("战败：核心损坏早停（w12 / 435 cs 3-6 忧郁菇 啃食）", rendered)
+        self.assertTrue(all(ord(ch) < 0x1F000 for ch in rendered))
+
+        brains = SessionSummary(
+            config_path=Path("cfg.json"),
+            telemetry_path=Path("t.jsonl"),
+            scene="PE",
+            game_mode=13,
+            target_rounds=3,
+            rounds_completed=0,
+            result="loss",
+            loss_reason="brains_eaten",
+            loss_detail={"wave": 5, "clock": 120},
+        )
+        self.assertIn("战败：僵尸进屋（w5 / 120 cs）", format_session_summary(brains))
+
+    def test_example_run_config_is_valid_and_clean(self):
+        example = ROOT / "config" / "run.example.toml"
+        self.assertTrue(example.is_file())
+        parsed = load_run_config_file(example)
+        self.assertTrue(parsed["fail_on_core_loss"])
+        self.assertEqual(parsed["rounds"], 3)
+        text = example.read_text(encoding="utf-8")
+        for forbidden in ("dev_notes", "corpus/wiki", "pe_kongzha6", "空炸六炮", "E:/PVZ", "D:/llvm-mingw"):
+            self.assertNotIn(forbidden, text)
+        self.assertTrue(all(ord(ch) < 0x1F000 for ch in text))
+
+    def test_run_config_toml_json_and_precedence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            ws_dir = init_workspace(base, "demo_ws", "0,2f 3 1 1 0,2a 2 3 1 0,25 2 1 1 0", rounds=4, speed=2.0)
+            ws_toml = ws_dir / "workspace.toml"
+            ws_toml.write_text(
+                ws_toml.read_text(encoding="utf-8")
+                + '\nunlimited_sun = true\n'
+                + 'zombie_mode = "internal"\n'
+                + 'zombies = "0,2"\n'
+                + 'fail_on_core_loss = true\n'
+                + 'fail_fast_add = ["2-1"]\n'
+                + 'capture_incidents = true\n'
+                + 'max_incidents = 7\n'
+                + 'timeout = 900\n'
+                + '\n[sampling_rules]\n'
+                + 'merge_window_cs = 10\n'
+                + '[sampling_rules.diagnostics]\n'
+                + 'density_threshold = 20\n',
+                encoding="utf-8",
+            )
+            cfg_dir = base / "configs"
+            cfg_dir.mkdir()
+            rules_file = cfg_dir / "rules.json"
+            rules_file.write_text(
+                json.dumps({"merge_window_cs": 8, "diagnostics": {"auto_rear_blacklist": False}}),
+                encoding="utf-8",
+            )
+            script_file = cfg_dir / "custom.cpp"
+            script_file.write_text("void AScript() {}\n", encoding="utf-8")
+
+            # TOML run config referencing relative workspace, script, and sampling_rules path.
+            run_toml = cfg_dir / "run.toml"
+            run_toml.write_text(
+                f'workspace = "../workspaces/demo_ws"\n'
+                f'script = "custom.cpp"\n'
+                f'rounds = 6\n'
+                f'zombies = [0, 32]\n'
+                f'fail_on_core_loss = false\n'
+                f'fail_fast_remove = ["3-2"]\n'  # Cob head normalizes to 3-1
+                f'max_incidents = 4\n'
+                f'sampling_rules = "rules.json"\n',
+                encoding="utf-8",
+            )
+            # JSON run config check.
+            run_json = cfg_dir / "run.json"
+            run_json.write_text(
+                json.dumps({
+                    "script": "custom.cpp",
+                    "lineup": "0,2c 1 1 1 0",
+                    "rounds": 2,
+                    "speed": 4.5,
+                    "zombies": "0, 16, 32",
+                    "fail_fast_add": [[2, 3], "1-2"],
+                    "sampling_rules": {"merge_window_cs": 3},
+                }),
+                encoding="utf-8",
+            )
+            loaded_json = load_run_config_file(run_json)
+            self.assertEqual(loaded_json["script"], script_file.resolve())
+            self.assertEqual(loaded_json["zombies"], (0, 16, 32))
+            self.assertEqual(loaded_json["fail_fast_add"], ((2, 3), (1, 2)))
+
+            # Unknown key and unsupported suffix fail loudly.
+            bad_toml = cfg_dir / "bad.toml"
+            bad_toml.write_text("unknown_flag = true\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_run_config_file(bad_toml)
+            bad_ext = cfg_dir / "run.yaml"
+            bad_ext.write_text("rounds: 1\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_run_config_file(bad_ext)
+
+            # Precedence end-to-end via `main(["run", ... "--dry-run"])`.
+            build_dir = base / "build"
+            local_toml = base / "local.toml"
+            local_toml.write_text(f'[paths]\nbuild_dir = "{build_dir.as_posix()}"\n', encoding="utf-8")
+            with patch.dict(os.environ, {"TEMP": str(base / "fb")}, clear=False):
+                out = StringIO()
+                with redirect_stdout(out):
+                    rc = main([
+                        "run",
+                        "--config", str(local_toml),
+                        "--run-config", str(run_toml),
+                        "--speed", "8",
+                        "--max-incidents", "2",
+                        "--dry-run",
+                    ])
+            self.assertEqual(rc, 0)
+            data = json.loads((build_dir / "session" / "run_config.json").read_text(encoding="ascii"))
+            # CLI > --run-config > workspace.toml > defaults
+            self.assertEqual(data["target_rounds"], 6)         # from run.toml (> workspace 4)
+            self.assertEqual(data["game_speed"], 8.0)         # from CLI (> workspace 2.0)
+            self.assertTrue(data["unlimited_sun"])            # from workspace.toml (not clobbered by CLI)
+            self.assertEqual(data["zombie_mode"], "internal") # from workspace.toml (not clobbered by CLI)
+            self.assertEqual(data["zombies"], [0, 32])        # from run.toml (> workspace)
+            self.assertFalse(data["fail_on_core_loss"])       # from run.toml (> default true)
+            # Defaults: [2,3], [3,1]. workspace added [2,1]. run.toml removed cob head [3,2]->[3,1].
+            self.assertEqual(data["fail_fast_cells"], [[2, 1], [2, 3]])
+            rules = data["sampling_rules"]
+            self.assertTrue(rules["capture_incidents"])       # from workspace.toml
+            self.assertEqual(rules["max_incidents"], 2)       # from CLI (> run.toml 4 > workspace 7)
+            self.assertEqual(rules["merge_window_cs"], 8)     # from run.toml rules.json (> workspace 10)
+            self.assertEqual(rules["diagnostics"]["density_threshold"], 20)
+            self.assertFalse(rules["diagnostics"]["auto_rear_blacklist"])
+
+            # Explicit CLI empty overrides (--fail-fast-add "", --zombies "") clear config values.
+            with patch.dict(os.environ, {"TEMP": str(base / "fb")}, clear=False):
+                with redirect_stdout(StringIO()):
+                    rc = main([
+                        "run",
+                        "--config", str(local_toml),
+                        "--run-config", str(run_toml),
+                        "--fail-fast-add", "",
+                        "--zombies", "",
+                        "--dry-run",
+                    ])
+            self.assertEqual(rc, 0)
+            data2 = json.loads((build_dir / "session" / "run_config.json").read_text(encoding="ascii"))
+            self.assertEqual(data2["zombies"], [])
+            # Note: workspace fail_fast_add=[2-1] overridden to () by CLI "", run.toml remove=[3-2]->[3-1].
+            self.assertEqual(data2["fail_fast_cells"], [[2, 3]])
+
+            # Direct workspace load check for run_options.
+            loaded_ws = load_workspace(ws_dir)
+            self.assertEqual(loaded_ws.run_options["timeout"], 900.0)
+            merged = merge_run_overrides(loaded_ws.run_options, {"timeout": 0.0})
+            self.assertEqual(merged["timeout"], 0.0)
 
 
 if __name__ == "__main__":
