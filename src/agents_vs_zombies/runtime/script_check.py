@@ -56,6 +56,16 @@ _CLANG_DIAG_RE = re.compile(
 )
 _CPP_RAW_PREFIX_RE = re.compile(r'(?:u8|u|U|L)?R"([^()\s\\]{0,16})\(')
 
+# Soft maintainability thresholds (non-blocking P2 advisories).
+_MAX_ZOMBIE_SCAN_LOOPS = 5
+_MAX_COROUTINE_LAUNCHES = 5
+_MAX_COB_WAIT_COROUTINES = 1
+_MAX_EFFECTIVE_LINES = 600
+_ZOMBIE_SCAN_RE = re.compile(r"\baAliveZombieFilter\b|\bZombieArray\s*\(")
+_CO_LAUNCH_RE = re.compile(r"\bACoLaunch\b")
+_CO_AWAIT_RE = re.compile(r"\bco_await\b")
+_COB_RECOVER_RE = re.compile(r"\b(?:CountReadyCobs|GetRecoverList|GetRoofRecoverList)\b")
+
 
 @dataclass(frozen=True)
 class ScriptFinding:
@@ -504,6 +514,100 @@ def _check_pool_reject_type(code: str, orig_lines: Sequence[str], findings: list
         )
 
 
+def _co_await_statement_end(code: str, start: int) -> int:
+    """Return index of terminating top-level ';' for a co_await expression."""
+    paren = brace = bracket = 0
+    for i in range(start, len(code)):
+        ch = code[i]
+        if ch == "(":
+            paren += 1
+        elif ch == ")":
+            paren = max(0, paren - 1)
+        elif ch == "{":
+            brace += 1
+        elif ch == "}":
+            brace = max(0, brace - 1)
+        elif ch == "[":
+            bracket += 1
+        elif ch == "]":
+            bracket = max(0, bracket - 1)
+        elif ch == ";" and paren == 0 and brace == 0 and bracket == 0:
+            return i
+    return len(code)
+
+
+def _check_anti_bloat(code: str, orig_lines: Sequence[str], findings: list[ScriptFinding]) -> None:
+    """Emit non-blocking P2 advisories for repeated scans, coroutine stacking, and script bloat."""
+    zombie_scans = list(_ZOMBIE_SCAN_RE.finditer(code))
+    if len(zombie_scans) > _MAX_ZOMBIE_SCAN_LOOPS:
+        line, col = _offset_to_line_col(code, zombie_scans[0].start())
+        findings.append(
+            ScriptFinding(
+                level="P2",
+                rule="repeated_zombie_scan",
+                message=(
+                    f"检测到 {len(zombie_scans)} 处僵尸遍历（建议上限 {_MAX_ZOMBIE_SCAN_LOOPS}），"
+                    "建议在 Layer 3 收口为统一只读查询函数（如 QueryLaneThreat），避免各处过滤口径漂移"
+                ),
+                line=line,
+                col=col,
+                snippet=_line_snippet(orig_lines, line),
+            )
+        )
+
+    co_launches = list(_CO_LAUNCH_RE.finditer(code))
+    if len(co_launches) > _MAX_COROUTINE_LAUNCHES:
+        line, col = _offset_to_line_col(code, co_launches[0].start())
+        findings.append(
+            ScriptFinding(
+                level="P2",
+                rule="excessive_coroutines",
+                message=(
+                    f"检测到 {len(co_launches)} 处 ACoLaunch 协程启动（建议上限 {_MAX_COROUTINE_LAUNCHES}），"
+                    "请核查是否存在层叠补丁协程；优先回到 L0/L1 核对炮表或微调时机与落点"
+                ),
+                line=line,
+                col=col,
+                snippet=_line_snippet(orig_lines, line),
+            )
+        )
+
+    cob_wait_hits: list[tuple[int, int]] = []
+    for match in _CO_AWAIT_RE.finditer(code):
+        end = _co_await_statement_end(code, match.end())
+        span = code[match.end() : end]
+        if _COB_RECOVER_RE.search(span):
+            cob_wait_hits.append(_offset_to_line_col(code, match.start()))
+    if len(cob_wait_hits) > _MAX_COB_WAIT_COROUTINES:
+        line, col = cob_wait_hits[0]
+        findings.append(
+            ScriptFinding(
+                level="P2",
+                rule="cob_wait_coroutine",
+                message=(
+                    f"检测到 {len(cob_wait_hits)} 处协程内 co_await 轮询玉米炮冷却（首处 L{line}，建议上限 {_MAX_COB_WAIT_COROUTINES}），"
+                    "多处等炮易引发下游空炸/点冰连锁漂移；请先在 .pvzt 核查上游炮表守恒（L0）并收口为单一收尾状态机"
+                ),
+                line=line,
+                col=col,
+                snippet=_line_snippet(orig_lines, line),
+            )
+        )
+
+    effective_lines = sum(1 for ln in code.splitlines() if ln.strip())
+    if effective_lines > _MAX_EFFECTIVE_LINES:
+        findings.append(
+            ScriptFinding(
+                level="P2",
+                rule="script_bloat",
+                message=(
+                    f"有效代码行数为 {effective_lines} 行（建议上限 {_MAX_EFFECTIVE_LINES}），"
+                    "存在过度补丁风险；建议按三层分区（精简主循环 / 特波隔离 / 只读遍历）重构后再迭代"
+                ),
+            )
+        )
+
+
 def run_static_checks(source: str) -> list[ScriptFinding]:
     """Run all pure-Python offline static checks on an AvZ2 C++ source string."""
     orig_lines = source.splitlines()
@@ -514,6 +618,7 @@ def run_static_checks(source: str) -> list[ScriptFinding]:
     _check_harness_decoupling(code, orig_lines, findings)
     _check_avz1_legacy(code, orig_lines, findings)
     _check_pool_reject_type(code, orig_lines, findings)
+    _check_anti_bloat(code, orig_lines, findings)
     return findings
 
 

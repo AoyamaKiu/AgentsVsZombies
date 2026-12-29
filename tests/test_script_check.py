@@ -174,6 +174,49 @@ class TestStaticChecks(unittest.TestCase):
         self.assertEqual(run_static_checks(good_with_pad), [])
         self.assertEqual(run_static_checks(good_land_row), [])
 
+    def test_anti_bloat_p2_advisories(self):
+        repeated_scans = "\n".join(
+            f"void f{i}() {{ for (auto&& z : aAliveZombieFilter) {{ (void)z; }} }}"
+            for i in range(6)
+        )
+        findings = run_static_checks(repeated_scans)
+        self.assertEqual([(f.level, f.rule) for f in findings], [("P2", "repeated_zombie_scan")])
+
+        many_coroutines = "\n".join(
+            f"void g{i}() {{ ACoLaunch([]() -> ACoroutine {{ co_return; }}); }}"
+            for i in range(6)
+        )
+        findings = run_static_checks(many_coroutines)
+        self.assertEqual([(f.level, f.rule) for f in findings], [("P2", "excessive_coroutines")])
+
+        single_cob_wait = """
+        ACoroutine EndingCleanup() {
+            co_await [] {
+                if (ANowWave() != 20) {
+                    return true;
+                }
+                return CountReadyCobs() >= 2;
+            };
+        }
+        """
+        self.assertEqual(run_static_checks(single_cob_wait), [])
+
+        multi_cob_wait = single_cob_wait + """
+        ACoroutine WaitWave11() {
+            co_await [] { return ANowWave() != 11 || CountReadyCobs() >= 2; };
+        }
+        """
+        findings = run_static_checks(multi_cob_wait)
+        self.assertEqual([(f.level, f.rule) for f in findings], [("P2", "cob_wait_coroutine")])
+
+        bloated = "\n".join(f"constexpr int kV{i} = {i};" for i in range(605))
+        findings = run_static_checks(bloated)
+        self.assertEqual([(f.level, f.rule) for f in findings], [("P2", "script_bloat")])
+
+        # Comments and blank lines should not trigger script_bloat or repeated_zombie_scan.
+        comments_only = "\n".join("// aAliveZombieFilter ACoLaunch co_await CountReadyCobs()" for _ in range(700))
+        self.assertEqual(run_static_checks(comments_only), [])
+
     def test_real_repo_scripts_have_zero_findings(self):
         for rel in ("scripts/pe10_classic_pure.cpp", "scripts/pe24_pure.cpp"):
             path = ROOT / rel
@@ -182,6 +225,7 @@ class TestStaticChecks(unittest.TestCase):
             report = check_script_file(path, compile_check=False)
             self.assertEqual(report.p0_count, 0, f"{rel}: {report.findings}")
             self.assertEqual(report.p1_count, 0, f"{rel}: {report.findings}")
+            self.assertEqual(report.p2_count, 0, f"{rel}: {report.findings}")
 
 
 class TestClangIntegrationAndCLI(unittest.TestCase):

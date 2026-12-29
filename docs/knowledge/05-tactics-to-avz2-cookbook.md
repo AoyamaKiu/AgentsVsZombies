@@ -100,6 +100,142 @@ ACoScript() {
 | `GetZombieTypeList()` / `GetRunningWave()` | `AGetZombieTypeList()` / `ANowWave()` | `avz_memory.h:L174`、`avz_time_queue.h:L73` |
 | `Ice3(298)`（`AvZ1` 内置多延迟 `1cs`） | `AIce3(298)`（物理 `t_ice = t_pao + 106`） | `AvZ2` 无 `AvZ1` 的 `+1cs` 偏移（`03-orbit-and-rhythm-theory.md` §2.4） |
 
+### 1.4 三层解耦脚本模板
+
+多轮迭代场景下，将常规波节奏、特波处理与战场遍历混写极易诱发「上游缺炮 → 下游塞等炮协程 → 时序漂移引发次生漏炸」的补丁堆叠。生产与自迭代脚本统一采用以下三层解耦骨架：
+
+1. **Layer 1 · 参数表与精简主循环**：集中声明波长、时刻、落点常量；常规波调度仅做固定时序连接，**零僵尸遍历、零等炮协程**，与 `.pvzt` 计划一一对应。
+2. **Layer 2 · 特波与分支隔离区**：仅承载 `w1`、`w9`/`w19`、`w10`、`w20` 及出怪分流；显式声明波间炮表边界，不向主循环回灌状态。
+3. **Layer 3 · 只读遍历谓词与单一状态机**：以统一结构体（`LaneThreat` + `QueryLaneThreat`）收口全部 `aAliveZombieFilter` 扫描，保证过滤口径（蹦极、矿工、伴舞出土态 `State() == 50`、高速兵种）单点维护；收尾与修补各自归口单一状态机，杜绝叠发。
+
+```cpp
+#include <algorithm>
+#include <avz.h>
+#include <vector>
+
+// =========================================================================
+// Layer 1 · 参数表与精简主循环（仅改此处即可微调时机/落点；零遍历、零等炮）
+// =========================================================================
+namespace {
+
+struct MainLoopParams {
+    int cobFly = 373;       // 非屋顶陆路炮飞行（cs）
+    int waveLen = 1850;     // 常规波波长（cs）
+    int pEffect = 1650;     // 激活炮生效时刻（L - 200）
+    int dOffset = 225;      // 跨波空炸相对激活炮偏移（cs）
+    int nextIceBean = 1582; // 下波早冰点豆时刻（生效于下波 +30cs）
+    float pCol = 8.2f;      // 常规波激活列
+    float dCol = 7.3625f;   // 跨波空炸列
+};
+
+constexpr MainLoopParams kParams{};
+const std::vector<AGrid> kCobs = {{3, 1}, {4, 1}, {3, 3}, {4, 3}, {5, 2}, {5, 4}};
+const std::vector<AGrid> kIceSlots = {{4, 6}, {4, 7}, {4, 5}, {6, 4}};
+
+// =========================================================================
+// Layer 3 · 只读遍历谓词（统一过滤口径，禁止在业务波次内重复写遍历循环）
+// =========================================================================
+struct LaneFilter {
+    int minRow1 = 1;           // 1 起起始行（含）
+    int maxRow1 = 6;           // 1 起结束行（含）
+    bool ignoreBungee = true;
+    bool ignoreDigger = true;
+    bool ignoreRising = true;  // 跳过 State()==50 伴舞出土免疫态
+};
+
+struct LaneThreat {
+    int count = 0;
+    float minX = 9999.0f;
+    float maxX = -9999.0f;
+    bool hasFast = false;      // 橄榄/撑杆/冰车/跳跳等高速或越障兵种
+    bool hasHeavyGiant = false;
+};
+
+LaneThreat QueryLaneThreat(const LaneFilter& f) {
+    LaneThreat out;
+    for (auto&& z : aAliveZombieFilter) {
+        if (z.IsDead() || z.IsDisappeared()) continue;
+        const int row1 = z.Row() + 1;
+        if (row1 < f.minRow1 || row1 > f.maxRow1) continue;
+        const int t = z.Type();
+        if (f.ignoreBungee && t == ABUNGEE_ZOMBIE) continue;
+        if (f.ignoreDigger && t == ADIGGER_ZOMBIE) continue;
+        if (f.ignoreRising && z.State() == 50) continue;
+        const float x = z.Abscissa();
+        ++out.count;
+        out.minX = std::min(out.minX, x);
+        out.maxX = std::max(out.maxX, x);
+        if (t == AFOOTBALL_ZOMBIE || t == APOLE_VAULTING_ZOMBIE ||
+            t == AZOMBONI || t == APOGO_ZOMBIE) {
+            out.hasFast = true;
+        }
+        if ((t == AGIGA_GARGANTUAR || t == AGARGANTUAR) && z.Hp() > 1800) {
+            out.hasHeavyGiant = true;
+        }
+    }
+    return out;
+}
+
+int CountReadyCobs() {
+    int ready = 0;
+    for (const auto& info : aCobManager.GetRecoverList()) {
+        if (info.ptr != nullptr && info.recoverTime == 0) ++ready;
+    }
+    return ready;
+}
+
+// 精简主循环：固定时序连接，不调用 QueryLaneThreat，不引入等炮协程
+void ScheduleMainLoop(bool hasGiants) {
+    for (int w : {3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15, 16, 17, 18}) {
+        AConnect(ATime(w, kParams.pEffect - kParams.cobFly), [w] {
+            if (ANowWave() == w) aCobManager.Fire({{2, kParams.pCol}, {5, kParams.pCol}});
+        });
+        if (hasGiants) {
+            AConnect(ATime(w, kParams.pEffect + kParams.dOffset - kParams.cobFly), [w] {
+                if (ANowWave() == w) aCobManager.Fire(5, kParams.dCol);
+            });
+        }
+        AConnect(ATime(w, kParams.nextIceBean), [w] {
+            if (ANowWave() == w) aIceFiller.Coffee();
+        });
+    }
+}
+
+// =========================================================================
+// Layer 2 · 特波与分支隔离区（w1 / w9-w19 / w10 / w20；显式守卫波间炮表边界）
+// =========================================================================
+void ScheduleSpecialWaves(bool hasGiants) {
+    // w9/w19 边界契约：本波耗炮不得透支 w10/w20 起手就绪炮数；尾炸仅做单点条件补刀
+    for (int w : {9, 19}) {
+        AConnect(ATime(w, 3600), [w, hasGiants] {
+            auto* mainObj = AGetMainObject();
+            if (ANowWave() != w || !mainObj || mainObj->RefreshCountdown() <= 200) return;
+            const auto lower = QueryLaneThreat({.minRow1 = 5, .maxRow1 = 6});
+            if (lower.count > 0 && CountReadyCobs() >= 2) {
+                const float col = std::clamp((lower.minX + 55.0f) / 80.0f, 5.0f, 8.6f);
+                aCobManager.Fire(5, col);
+            }
+            (void)hasGiants;
+        });
+    }
+}
+
+} // namespace
+
+void AScript() {
+    const bool* zTypes = AGetZombieTypeList();
+    const bool hasGiants = zTypes[AGARGANTUAR] || zTypes[AGIGA_GARGANTUAR];
+    ASelectCards({
+        AICE_SHROOM, AM_ICE_SHROOM, ACOFFEE_BEAN, ADOOM_SHROOM,
+        ALILY_PAD, ACHERRY_BOMB, ASQUASH, APUFF_SHROOM, ASUN_SHROOM, APUMPKIN,
+    });
+    aCobManager.SetList(kCobs);
+    aIceFiller.Start(kIceSlots);
+    ScheduleMainLoop(hasGiants);
+    ScheduleSpecialWaves(hasGiants);
+}
+```
+
 ## 2 人类技巧到 AvZ2 代码映射
 
 ### 2.1 纯炮双发与波次循环

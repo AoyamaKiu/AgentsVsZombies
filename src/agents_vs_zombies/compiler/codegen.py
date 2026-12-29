@@ -316,23 +316,36 @@ class _Generator:
                   f"// Lineup: {encode_lineup_code(self.board)}\n"
                   f"// check-plan: P0={len(report.errors)} P1={len(report.warnings)} P2={len(report.advisories)}")
         parts = [header, "#include <avz.h>\n#include <vector>"]
-        declarations = []
+        params = []
         setup = [_selection(self.used, self.plan.slots)]
         if self.cobs:
-            declarations.append(_grids("kCobs", self.cobs))
+            params.append(_grids("kCobs", self.cobs))
             setup.append("aCobManager.SetList(kCobs);")
         if "auto" in self.helpers or self.stored:
             slots = self.ice if "auto" in self.helpers else self.stored
-            declarations.append(_grids("kIceSlots", slots))
+            params.append(_grids("kIceSlots", slots))
             if not slots:
                 setup.append("// TODO: Add a sleeping Ice-shroom to the lineup.")
             setup.append("aIceFiller.Start(kIceSlots);")
-        declarations.extend(self.helpers.values())
+        declarations = []
+        if params:
+            declarations.append("// Layer 1: 阵型固定坐标与参数")
+            declarations.extend(params)
+        if self.helpers:
+            declarations.append("// Layer 3: 只读遍历谓词与安全执行辅助")
+            declarations.extend(self.helpers.values())
         if declarations:
             parts.extend(["namespace {", *declarations, "} // namespace"])
         body = ["\n".join(setup)]
-        body.extend(_callbacks(actions, waves) for actions, waves in groups.items() if actions)
-        body.append("// TODO: 按有无巨人调整垫材与收尾。\n// TODO: 核对补冰、模仿者变身与换炮时机。")
+        callbacks = [_callbacks(actions, waves) for actions, waves in groups.items() if actions]
+        if callbacks:
+            callbacks[0] = "// Layer 1: 固定时序主循环与波次连接（调参优先回 .pvzt 复验）\n" + callbacks[0]
+            body.extend(callbacks)
+        body.append(
+            "// Layer 2: 特波与动态分支扩展区（禁止覆写常规波主循环）\n"
+            "// TODO: 按有无巨人调整垫材与收尾。\n"
+            "// TODO: 核对补冰、模仿者变身与换炮时机。"
+        )
         parts.append("void AScript() {\n" + indent("\n\n".join(body), "    ") + "\n}")
         return "\n\n".join(parts) + "\n"
 

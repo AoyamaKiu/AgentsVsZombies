@@ -47,7 +47,7 @@
 | 运算量守恒、炮复用不等式与节奏命名 | [03-orbit-and-rhythm-theory.md](./03-orbit-and-rhythm-theory.md) | `03` §3.1、§3.2、§4.3、§4.4 | 基础/附加运算量、`N*T >= M*3475` 与 `2021` vs `2025` 对照 |
 | 十类炮位风险、车抗量化与冰杀小偷定性 | [04-endless-tactics-and-defense.md](./04-endless-tactics-and-defense.md) | `04` §2.2、§3.2、§3.5 | 炮位危险级、车抗溅射及格线与蹦极 `20:1` 定性矩阵 |
 | 静态审计清单与运行时失效模式 | [04-endless-tactics-and-defense.md](./04-endless-tactics-and-defense.md) | `04` §6.1、§6.2 | `AUD-01` 至 `AUD-24` 校验规则、`FM-01` 至 `FM-18` 诊断信号 |
-| `AvZ1→AvZ2` 迁移、API 陷阱与最小骨架 | [05-tactics-to-avz2-cookbook.md](./05-tactics-to-avz2-cookbook.md) | `05` §1.1、§1.2、§1.3 | `AScript()`/`ACoScript()` 骨架、常用接口与迁移避坑表 |
+| `AvZ1→AvZ2` 迁移、三层模板与最小骨架 | [05-tactics-to-avz2-cookbook.md](./05-tactics-to-avz2-cookbook.md) | `05` §1.1、§1.2、§1.3、§1.4 | `AScript()`/`ACoScript()` 骨架、三层解耦模板、常用接口与迁移避坑表 |
 | 分场地模板、双冰多分支与 `PE10` 配方 | [05-tactics-to-avz2-cookbook.md](./05-tactics-to-avz2-cookbook.md) | `05` §2.4、§2.6、§2.10、§2.11、§2.12、§2.14、§2.15 | 空炸偏移、核坑轮转、`DE`/`NE`/`FE`/`RE`/`ME` 模板与实测经验 |
 | `23` 套经典阵型剖析、超多炮与改版核验 | [lineups/README.md](./lineups/README.md) | `lineups/01` §1、`lineups/02` §2、`lineups/03` §3、`lineups/04` §1、`lineups/05` §1、`lineups/06` §1 | 入门三阵、十八/二十四炮、核代十炮、泳池八阵、陆地四阵与特化五阵 |
 | 四向术语、`.pvzt` 词法隔离与 `AvZ2` 符号 | [00-glossary.md](./00-glossary.md) | 词典分节（无数字编号） | 「符号覆盖与词法隔离」「植物实体四向对照」「僵尸实体四向对照」 |
