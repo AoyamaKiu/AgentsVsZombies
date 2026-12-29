@@ -419,7 +419,7 @@ int main() {
     gloom.BungeeState() = 0;
     Before(b);
     After(b);
-    assert(!Find("plant_lost", 322) && !CoreLossTriggered());
+    assert(!Find("plant_lost", 323) && !CoreLossTriggered());
     // Cattail (43) grabbed (state 1) -> NO fail-fast, then state 2 -> TRIGGERS fail-fast!
     b1.MRef<uint32_t>(0x128) = cattail.Id();
     ++b.GameClock();
@@ -506,9 +506,23 @@ int main() {
         RunConfig parsed;
         assert(write_and_load("ff_omit.json", "{}", parsed));
         assert(parsed.fail_on_core_loss == true && parsed.has_fail_fast_cells == false);
+        assert(parsed.initial_sun == 8000 && parsed.reset_card_cds_on_start == true);
 
-        assert(write_and_load("ff_empty.json", "{\"fail_on_core_loss\":false,\"fail_fast_cells\":[]}", parsed));
+        assert(write_and_load(
+            "ff_empty.json",
+            "{\"fail_on_core_loss\":false,\"fail_fast_cells\":[],\"initial_sun\":null,\"reset_card_cds_on_start\":false}",
+            parsed));
         assert(parsed.fail_on_core_loss == false && parsed.has_fail_fast_cells == true && parsed.fail_fast_cells.empty());
+        assert(parsed.initial_sun == -1 && parsed.reset_card_cds_on_start == false);
+
+        assert(write_and_load("ff_sun_zero.json", "{\"initial_sun\":0}", parsed));
+        assert(parsed.initial_sun == 0);
+        assert(write_and_load("ff_sun_neg.json", "{\"initial_sun\":-1}", parsed));
+        assert(parsed.initial_sun == -1);
+        assert(write_and_load("ff_sun_custom.json", "{\"initial_sun\":5000}", parsed));
+        assert(parsed.initial_sun == 5000);
+        assert(!write_and_load("ff_sun_float.json", "{\"initial_sun\":12.5}", parsed));
+        assert(!write_and_load("ff_sun_str.json", "{\"initial_sun\":\"8000\"}", parsed));
 
         assert(write_and_load("ff_list.json", "{\"fail_fast_cells\":[[2,3],[6,4],[2,3]]}", parsed));
         assert(parsed.fail_on_core_loss == true && parsed.has_fail_fast_cells == true);
@@ -519,4 +533,49 @@ int main() {
         assert(!write_and_load("ff_bad.json", "{\"fail_fast_cells\":\"bad\"}", parsed));
         SetEnvironmentVariableA("AGENT_PVZ_RUN_CONFIG", nullptr);
     }
+
+    // FF-7: Advancing 1 tick after CoreLossTriggered populates post_zombies on terminal plant_lost
+    // and End(true) skips duplicate capture.
+    events.clear();
+    reset_plants();
+    b.GameClock() = 360;
+    b.Wave() = 4;
+    b.RefreshCountdown() = 500;
+    ff_cfg = RunConfig{};
+    ff_cfg.sampling_rules.merge_window_cs = 0;
+    ff_cfg.sampling_rules.capture_incidents = true;
+    ff_cfg.sampling_rules.incidents_dir = "unused";
+    ff_cfg.lineup_cells.push_back({.row = 1, .col = 1, .plant = ACOB_CANNON});
+    add_rc(0, ACOB_CANNON, 1, 1);
+    auto& z_post = zombies[0];
+    z_post.Id() = 0x70000;
+    z_post.Type() = AGARGANTUAR;
+    z_post.Row() = 0;
+    z_post.Abscissa() = 180.0f;
+    z_post.Hp() = 3000;
+    Start(b, ff_cfg, 10);
+    // Tick 361: cob crushed -> triggers fail-fast at T=361
+    ++b.GameClock();
+    plants[0].IsCrushed() = true;
+    Before(b);
+    After(b);
+    assert(CoreLossTriggered());
+    // Tick 362 (T+1): BeforeTick flushes checkpoint with post_clock=362 and non-null post_zombies
+    ++b.GameClock();
+    z_post.Abscissa() = 175.0f;
+    Before(b);
+    After(b);
+    Loss(&b);
+    End(true);
+    auto* ff7_lost = Find("plant_lost", 361);
+    assert(ff7_lost != nullptr);
+    assert(ff7_lost->get("pre_clock")->as_int() == 360);
+    assert(ff7_lost->get("post_clock")->as_int() == 362);
+    assert(ff7_lost->get("post_zombies") != nullptr && ff7_lost->get("post_zombies")->is_array());
+    assert(ff7_lost->get("post_zombies")->arr_val.size() == 1);
+    int ff7_captures = 0;
+    for (const auto& ev : events) {
+        if (ev.get("event")->str_val == "incident_capture") ++ff7_captures;
+    }
+    assert(ff7_captures == 1);
 }

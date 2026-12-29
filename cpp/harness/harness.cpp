@@ -35,6 +35,9 @@ constexpr uintptr_t kOffLoadingZombiesDone = 0x800;
 constexpr uintptr_t kOffTitleLoadingComplete = 0xa1;
 constexpr uintptr_t kOffBoardResult = 0x888;
 constexpr int kBoardResultLost = 2;
+constexpr int kEnterGameFirstRetryTick = 30;
+constexpr int kEnterGameRetryInterval = 50;
+constexpr int kEnterGameMaxRetries = 10;
 
 struct HarnessState {
     RunConfig cfg;
@@ -67,6 +70,9 @@ struct HarnessState {
     int last_board_result = 0;
     int last_collect_clock = -100;
     int enter_game_wait_ticks = 0;
+    int enter_game_retries = 0;
+    bool enter_game_stuck_logged = false;
+    int core_lost_trigger_clock = -1;
     bool round_had_loss = false;
     std::string last_loss_reason;
     telemetry::CoreLossInfo last_loss_detail;
@@ -180,6 +186,25 @@ void ApplyZombiesIfConfigured() {
     g_state.zombies_applied_this_round = true;
 }
 
+// Clear residual card cooldowns carried over from a template save on Round 1 only.
+// Field offsets verified in external/AsmVsZombies/inc/avz_pvz_struct.h:908-935.
+int ResetAllSeedCardCds(AMainObject& main_obj) {
+    auto* seeds = main_obj.SeedArray();
+    if (!seeds)
+        return 0;
+    const int count = seeds->Count();
+    int reset_count = 0;
+    for (int i = 0; i < count; ++i) {
+        auto& seed = seeds[i];
+        if (!seed.IsUsable() || seed.Cd() != 0) {
+            seed.IsUsable() = true;
+            seed.Cd() = 0;
+            ++reset_count;
+        }
+    }
+    return reset_count;
+}
+
 void InitSessionIfNeeded() {
     std::string err;
     if (!g_state.config_loaded) {
@@ -198,6 +223,12 @@ void InitSessionIfNeeded() {
             << ",\"scene\":" << g_state.cfg.scene
             << ",\"target_rounds\":" << g_state.cfg.target_rounds
             << ",\"game_speed\":" << g_state.cfg.game_speed
+            << ",\"initial_sun\":";
+        if (g_state.cfg.initial_sun >= 0)
+            oss << g_state.cfg.initial_sun;
+        else
+            oss << "null";
+        oss << ",\"reset_card_cds_on_start\":" << (g_state.cfg.reset_card_cds_on_start ? "true" : "false")
             << ",\"unlimited_sun\":" << (g_state.cfg.unlimited_sun ? "true" : "false")
             << ",\"auto_collect\":" << (g_state.cfg.auto_collect ? "true" : "false")
             << ",\"background_running\":" << (g_state.cfg.background_running ? "true" : "false")
@@ -294,6 +325,7 @@ protected:
         g_state.last_cob_count = 0;
         g_state.last_board_result = 0;
         g_state.last_collect_clock = -100;
+        g_state.core_lost_trigger_clock = -1;
         g_state.round_had_loss = false;
         g_state.last_loss_reason.clear();
         g_state.last_loss_detail = telemetry::CoreLossInfo{};
@@ -302,9 +334,13 @@ protected:
         // Keep preview pan, card selection, and "Ready, Set, Plant!" at natural 1.0x speed.
         // Configured game_speed is applied in EnterFight<-10000> once combat starts.
         ASetGameSpeed(1.0f);
+        if (g_state.round_index == 1 && g_state.cfg.initial_sun >= 0) {
+            main_obj->Sun() = g_state.cfg.initial_sun;
+        }
         if (g_state.cfg.unlimited_sun && main_obj->Sun() < 8000) {
             main_obj->Sun() = 8000;
         }
+        g_state.last_sun = main_obj->Sun();
 
         // Apply zombies before user AScript() checks AGetZombieTypeList().
         ApplyZombiesIfConfigured();
@@ -343,8 +379,15 @@ protected:
         if (!g_state.zombies_applied_this_round) {
             ApplyZombiesIfConfigured();
         }
+        if (g_state.round_index == 1 && g_state.cfg.initial_sun >= 0) {
+            main_obj->Sun() = g_state.cfg.initial_sun;
+        }
         if (g_state.cfg.unlimited_sun && main_obj->Sun() < 8000) {
             main_obj->Sun() = 8000;
+        }
+        int cards_reset = 0;
+        if (g_state.round_index == 1 && g_state.cfg.reset_card_cds_on_start) {
+            cards_reset = ResetAllSeedCardCds(*main_obj);
         }
 
         // Fallback placement if DLL was injected directly into fight UI (GameUi == 3).
@@ -370,6 +413,8 @@ protected:
             << ",\"flags_before\":" << (g_state.round_start_completed_rounds * 2)
             << ",\"scene\":" << main_obj->Scene()
             << ",\"game_clock\":" << main_obj->GameClock()
+            << ",\"sun\":" << g_state.last_sun
+            << ",\"cards_reset\":" << cards_reset
             << ",\"lineup_placed\":" << (g_state.lineup_placed_this_round ? "true" : "false")
             << ",\"plants_placed\":" << g_state.last_placement_stats.plants_placed
             << ",\"plant_count\":" << CountLivePlants()
@@ -460,14 +505,27 @@ protected:
             AEnterGame(g_state.cfg.game_mode, false);
             g_state.enter_game_requested = true;
             g_state.enter_game_wait_ticks = 0;
+            g_state.enter_game_retries = 0;
+            g_state.enter_game_stuck_logged = false;
             return;
         }
         if (ui == 1 && g_state.enter_game_requested) {
             ++g_state.enter_game_wait_ticks;
-            // If still at Main UI with a dialog after a short wait, click Continue once more.
-            if (g_state.enter_game_wait_ticks == 30 && pvz->MouseWindow() &&
-                pvz->MouseWindow()->TopWindow() != nullptr) {
-                AAsm::MouseClick(280, 370, 1);
+            if (g_state.enter_game_wait_ticks >= kEnterGameFirstRetryTick &&
+                (g_state.enter_game_wait_ticks - kEnterGameFirstRetryTick) % kEnterGameRetryInterval == 0) {
+                if (g_state.enter_game_retries < kEnterGameMaxRetries) {
+                    ++g_state.enter_game_retries;
+                    if (pvz->MouseWindow() && pvz->MouseWindow()->TopWindow() != nullptr) {
+                        AAsm::MouseClick(280, 370, 1);
+                    } else {
+                        AEnterGame(g_state.cfg.game_mode, false);
+                    }
+                } else if (!g_state.enter_game_stuck_logged) {
+                    g_state.enter_game_stuck_logged = true;
+                    WriteTelemetryLine(
+                        "{\"event\":\"harness_error\",\"stage\":\"enter_game\","
+                        "\"message\":\"stuck on GameUi==1 after max retries\"}");
+                }
             }
             return;
         }
@@ -496,11 +554,17 @@ protected:
         if (g_state.round_active) {
             telemetry::After(*main_obj);
             if (g_state.cfg.fail_on_core_loss && telemetry::CoreLossTriggered()) {
-                g_state.round_had_loss = true;
-                g_state.last_loss_reason = "core_lost";
-                g_state.last_loss_detail = telemetry::LastCoreLoss();
-                HarnessExitFightHook::FinishRound();
-                return;
+                if (g_state.core_lost_trigger_clock < 0) {
+                    g_state.core_lost_trigger_clock = clock;
+                    g_state.round_had_loss = true;
+                    g_state.last_loss_reason = "core_lost";
+                    g_state.last_loss_detail = telemetry::LastCoreLoss();
+                }
+                // Wait 1 tick so BeforeTick at T+1 captures post_zombies before FinishRound().
+                if (clock > g_state.core_lost_trigger_clock) {
+                    HarnessExitFightHook::FinishRound();
+                    return;
+                }
             }
         }
 

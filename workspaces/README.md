@@ -60,6 +60,7 @@ avz-agent diagnose "$run/telemetry.jsonl" --lineup $code --json --output "$run/d
 | `workspace` / `script` / `lineup` | 字符串 | 否 | 工作区目录、纯 `AvZ2` 脚本路径与阵型码（无 `workspace` 时需同时提供 `script` 与 `lineup`） |
 | `rounds` / `speed` | 整数 / 数值 | 否 | 轮数（默认 `3`）与倍速（独立运行默认 `5.0`，工作区默认 `3.0`） |
 | `zombies` / `zombie_mode` | 数组或字符串 / 字符串 | 否 | 指定出怪编号（`0..32`）及分配模式（`average` 或 `internal`） |
+| `initial_sun` / `reset_card_cds_on_start` | 整数 / 布尔 | 否 | 仅首轮注入初始阳光（默认 `8000`，负值或 `null` 保留存档原值）与清空存档残留卡槽冷却（默认 `true`） |
 | `unlimited_sun` / `auto_collect` / `background_running` | 布尔 | 否 | 无限阳光、自动收集与后台运行补丁开关 |
 | `reset_lineup_each_round` / `reset_cobs_each_round` | 布尔 | 否 | 跨轮次重置全阵或重置玉米炮就绪状态 |
 | `capture_avz_logger` / `stage_save` / `launch_if_needed` | 布尔 | 否 | 日志接管、空白存档投放与自动启动游戏开关 |
@@ -71,7 +72,7 @@ avz-agent diagnose "$run/telemetry.jsonl" --lineup $code --json --output "$run/d
 
 ## 核心损坏早停
 
-`fail_on_core_loss` 默认开启。未显式调整时，监控集合自动收集阵型中全部紫卡本体（`SeedType` `40..47`：机枪射手、双子向日葵、忧郁菇、香蒲、冰瓜、吸金磁、地刺王与玉米炮）的 1 起 `(row, col)` 坐标。南瓜壳、空莲叶、花盆及脚本主动铲种不触发早停。
+`fail_on_core_loss` 默认开启（依赖 `sampling_rules.enabled = true`）。未显式调整时，监控集合自动收集阵型中全部紫卡本体（`SeedType` `40..47`：机枪射手、双子向日葵、忧郁菇、香蒲、冰瓜、吸金磁、地刺王与玉米炮）的 1 起 `(row, col)` 坐标。南瓜壳、空莲叶、花盆及脚本主动铲种不触发早停。
 
 可通过 `--no-fail-on-core-loss` 关闭早停，或通过 `--fail-fast-add` / `--fail-fast-remove` 按坐标增减监控格。若坐标落到玉米炮右半格（炮头），工具链自动归一到左侧炮尾格。触发早停后，战报与 CLI 摘要统一输出「战败：核心损坏早停（wX / Y cs R-C 植物名 原因）」。
 

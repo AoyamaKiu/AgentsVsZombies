@@ -629,6 +629,8 @@ void After(AMainObject& b) {
 void Loss(AMainObject* b) {
     if (!m.cfg || m.loss_seen) return;
     m.loss_seen = true;
+    // Fail-fast already captured the core-loss frame in Anomaly(); skip duplicate T+1 shot.
+    if (m.core_loss.triggered) return;
     Capture(m.cfg->sampling_rules, m.round, b ? b->Wave() : m.wave, b ? b->GameClock() : m.now.clock);
 }
 

@@ -39,6 +39,8 @@ i686-w64-mingw32-clang++.exe -shared -m32 -fexperimental-library -static-libgcc 
 
 ```json
 {
+  "initial_sun": 8000,
+  "reset_card_cds_on_start": true,
   "capture_avz_logger": true,
   "fail_on_core_loss": true,
   "fail_fast_cells": [[3, 1], [3, 6]],
@@ -55,6 +57,9 @@ i686-w64-mingw32-clang++.exe -shared -m32 -fexperimental-library -static-libgcc 
 ```
 
 `merge_window_cs` 默认 5 cs，仅合并操作生效快照。`damage_merge_window_cs` 默认 50 cs，为非负整数。同株相邻扣血间隔不超过该值时累计伤害，回血、移除或轮末立即结算。
+
+- **首轮初始状态注入**：`initial_sun`（默认 `8000`；`null` 或负值保留存档原值）仅在首轮 `BeforeScript<-10000>` 与 `EnterFight<-10000>` 写入一次，战斗期不锁阳光以保证 `sun_delta` 真实；`reset_card_cds_on_start`（默认 `true`）仅在首轮 `EnterFight<-10000>` 清空卡槽 `SeedArray` 残留冷却（`IsUsable = true`、`Cd = 0`），第二轮起保留跨轮真实冷却结转。
+- **主菜单进关重试**：位于主界面（`GameUi == 1`）时，若首次 `AEnterGame` 后未能离开主界面，脚手架从第 30 帧起每隔 50 帧重试一次（最多 10 次）：存在顶层对话框时单击 `(280, 370)`，否则重新调用 `AEnterGame`，超限后写出 `harness_error` 事件。
 
 - `BeforeScript<-10000>` 将 AvZ 内部 WARNING、ERROR 转给 `HarnessLogger`。关闭采样仍保留日志和旧事件。显式关闭日志接管会恢复上游默认行为。用户直接调用的弹窗、上游异常处理直接调用的 `AMsgBox::Show` 不经过内部日志器。
 - `BeforeTick<-10000>` 读取上次原生更新结果，`AfterTick<10000>` 比较同一时钟内脚本造成的变化。首帧由 `EnterFight` 建立基线。每轮按 `GameClock` 去重，普通帧只更新内存。探针在脚本执行后按 `ANowTime(wave)` 精确匹配，每轮每条至多触发一次。负时刻要求 AvZ 已知该波刷新时间。
@@ -74,7 +79,7 @@ i686-w64-mingw32-clang++.exe -shared -m32 -fexperimental-library -static-libgcc 
 - 仅当受监控格上的主植物本体（`layer == "core"`）在原生帧移除时触发早停。南瓜壳（`APUMPKIN`）、空莲叶（`ALILY_PAD`）、空花盆（`AFLOWER_POT`）与一次性操作卡及咖啡豆均不触发早停。香蒲（`ACATTAIL = 43`）作为单对象紫卡直接按本体判定。
 - 脚本执行阶段（`Pass::Script`）主动铲除或替换植物记录为 `script_removed`，不触发早停。
 - 蹦极抓取依据 `Lawn/Plant.h` 的 `PlantOnBungeeState` 区分：`1`（`GETTING_GRABBED_BY_BUNGEE`）仍可被冰或伞救回，不判定损失与早停；仅 `2`（`RISING_WITH_BUNGEE`）或对象失效、被压扁、血量 `<= 0` 时判定损失。
-- `BeforeTick` 检出受监控本体损失时，先记录 `anomaly` 与 `CoreLossInfo` 并调用 `Capture()` 抓取现场像素。随后 `AfterTick` 在 `telemetry::After` 之后检测到 `fail_on_core_loss && CoreLossTriggered()` 时，写入 `loss_reason = "core_lost"` 并调用 `FinishRound()` 刷盘快照、等待后台截图收尾，再经 `ForceBackToMain()` 退回主菜单并输出 `session_end`。
+- `BeforeTick` 检出受监控本体损失时，先记录 `anomaly` 与 `CoreLossInfo` 并调用 `Capture()` 抓取现场像素。随后 `AfterTick` 在 `telemetry::After` 之后检测到 `fail_on_core_loss && CoreLossTriggered()` 时，记录 `loss_reason = "core_lost"` 并等待 1 帧（让下一帧 `BeforeTick` 写满终止异常的 `post_zombies` 快照），随后调用 `FinishRound()` 刷盘、等待后台截图收尾（不再重复拍第二张图），再经 `ForceBackToMain()` 退回主菜单并输出 `session_end`。
 
 ## JSONL 读取约定
 

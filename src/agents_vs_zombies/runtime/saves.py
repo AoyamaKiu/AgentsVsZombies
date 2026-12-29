@@ -34,12 +34,12 @@ class SceneSaveSpec:
 
 
 SCENE_SAVE_SPECS: dict[str, SceneSaveSpec] = {
-    "DE": SceneSaveSpec(scene="DE", game_mode=11, slot=11, filename="DE_2022f_8000sun_empty.dat"),
-    "NE": SceneSaveSpec(scene="NE", game_mode=12, slot=12, filename="NE_2022f_8000sun_empty.dat"),
-    "PE": SceneSaveSpec(scene="PE", game_mode=13, slot=13, filename="PE_2022f_8000sun_empty.dat"),
-    "FE": SceneSaveSpec(scene="FE", game_mode=14, slot=14, filename="FE_2022f_8000sun_empty.dat"),
-    "RE": SceneSaveSpec(scene="RE", game_mode=15, slot=15, filename="RE_2022f_8000sun_empty.dat"),
-    "ME": SceneSaveSpec(scene="ME", game_mode=15, slot=15, filename="ME_2022f_8000sun_empty.dat"),
+    "DE": SceneSaveSpec(scene="DE", game_mode=11, slot=11, filename="DE_2022f_empty.dat"),
+    "NE": SceneSaveSpec(scene="NE", game_mode=12, slot=12, filename="NE_2022f_empty.dat"),
+    "PE": SceneSaveSpec(scene="PE", game_mode=13, slot=13, filename="PE_2022f_empty.dat"),
+    "FE": SceneSaveSpec(scene="FE", game_mode=14, slot=14, filename="FE_2022f_empty.dat"),
+    "RE": SceneSaveSpec(scene="RE", game_mode=15, slot=15, filename="RE_2022f_empty.dat"),
+    "ME": SceneSaveSpec(scene="ME", game_mode=15, slot=15, filename="ME_2022f_empty.dat"),
 }
 
 

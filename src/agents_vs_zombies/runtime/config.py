@@ -21,12 +21,12 @@ DEFAULT_HARNESS_REL = Path("cpp") / "harness"
 DEFAULT_INJECTOR_REL = Path("cpp") / "injector"
 DEFAULT_SAVES_REL = Path("data") / "saves"
 EXPECTED_SAVE_FILES = (
-    "DE_2022f_8000sun_empty.dat",
-    "NE_2022f_8000sun_empty.dat",
-    "PE_2022f_8000sun_empty.dat",
-    "FE_2022f_8000sun_empty.dat",
-    "RE_2022f_8000sun_empty.dat",
-    "ME_2022f_8000sun_empty.dat",
+    "DE_2022f_empty.dat",
+    "NE_2022f_empty.dat",
+    "PE_2022f_empty.dat",
+    "FE_2022f_empty.dat",
+    "RE_2022f_empty.dat",
+    "ME_2022f_empty.dat",
 )
 
 

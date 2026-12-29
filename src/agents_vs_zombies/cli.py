@@ -295,6 +295,10 @@ def _collect_cli_run_overrides(args: argparse.Namespace) -> dict:
         overrides["timeout"] = args.timeout
     if args.idle_timeout is not None:
         overrides["idle_timeout"] = args.idle_timeout
+    if args.initial_sun is not None:
+        overrides["initial_sun"] = None if args.initial_sun < 0 else args.initial_sun
+    if args.no_reset_card_cds_on_start:
+        overrides["reset_card_cds_on_start"] = False
     if args.unlimited_sun:
         overrides["unlimited_sun"] = True
     if args.no_auto_collect:
@@ -355,6 +359,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
             lineup_input=lineup_input,
             rounds=merged.get("rounds", workspace.rounds if workspace else 3),
             speed=merged.get("speed", workspace.speed if workspace else 5.0),
+            initial_sun=merged["initial_sun"] if "initial_sun" in merged else 8000,
+            reset_card_cds_on_start=merged.get("reset_card_cds_on_start", True),
             sampling_rules=merged.get("sampling_rules", {}),
             capture_avz_logger=merged.get("capture_avz_logger", True),
             workspace_dir=workspace.path if workspace else None,
@@ -549,6 +555,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run_p.add_argument("--rounds", type=int, default=None, help="Override round count (standalone default: 3).")
     run_p.add_argument("--speed", type=float, default=None, help="Override speed (standalone default: 5.0).")
+    run_p.add_argument(
+        "--initial-sun",
+        type=int,
+        default=None,
+        help="Round-1 starting sun injected by harness (default: 8000; negative keeps save sun).",
+    )
+    run_p.add_argument(
+        "--no-reset-card-cds-on-start",
+        action="store_true",
+        help="Do not clear residual save card cooldowns on Round-1 start.",
+    )
     run_p.add_argument("--unlimited-sun", action="store_true", help="Keep sun topped up to 8000.")
     run_p.add_argument("--no-auto-collect", action="store_true", help="Disable harness auto-collect.")
     run_p.add_argument(

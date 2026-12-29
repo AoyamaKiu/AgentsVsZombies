@@ -203,7 +203,7 @@ class TestSaves(unittest.TestCase):
             saves_dir.mkdir()
             userdata.mkdir()
 
-            template = saves_dir / "PE_2022f_8000sun_empty.dat"
+            template = saves_dir / "PE_2022f_empty.dat"
             template.write_bytes(b"EMPTY_HIGH_FLAG_SAVE_V1")
 
             target = userdata / "game1_13.dat"
@@ -708,7 +708,7 @@ class TestRunnerAndCLI(unittest.TestCase):
             session_dir.mkdir(parents=True)
             stale_dll = session_dir / "run_session.dll"
             stale_dll.write_bytes(b"stale-dll")
-            (saves_dir / "PE_2022f_8000sun_empty.dat").write_bytes(b"SAVE")
+            (saves_dir / "PE_2022f_empty.dat").write_bytes(b"SAVE")
             fake_injector = build_dir / "injector.exe"
             fake_injector.write_bytes(b"inj")
 
@@ -972,6 +972,8 @@ class TestFailFastAndRunConfig(unittest.TestCase):
         parsed = load_run_config_file(example)
         self.assertTrue(parsed["fail_on_core_loss"])
         self.assertEqual(parsed["rounds"], 3)
+        self.assertEqual(parsed["initial_sun"], 8000)
+        self.assertTrue(parsed["reset_card_cds_on_start"])
         text = example.read_text(encoding="utf-8")
         for forbidden in ("dev_notes", "corpus/wiki", "pe_kongzha6", "空炸六炮", "E:/PVZ", "D:/llvm-mingw"):
             self.assertNotIn(forbidden, text)
@@ -1105,6 +1107,95 @@ class TestFailFastAndRunConfig(unittest.TestCase):
             self.assertEqual(loaded_ws.run_options["timeout"], 900.0)
             merged = merge_run_overrides(loaded_ws.run_options, {"timeout": 0.0})
             self.assertEqual(merged["timeout"], 0.0)
+
+    def test_initial_sun_and_reset_card_cds_precedence(self):
+        lineup = parse_lineup("0,2c 1 1 1 0")
+        default_payload = build_run_config(
+            lineup,
+            SessionOptions(script_path=Path("s.cpp"), lineup_input="0,2c 1 1 1 0"),
+            telemetry_path=Path("t.jsonl"),
+        )
+        self.assertEqual(default_payload["initial_sun"], 8000)
+        self.assertTrue(default_payload["reset_card_cds_on_start"])
+
+        zero_payload = build_run_config(
+            lineup,
+            SessionOptions(
+                script_path=Path("s.cpp"),
+                lineup_input="0,2c 1 1 1 0",
+                initial_sun=0,
+                reset_card_cds_on_start=False,
+            ),
+            telemetry_path=Path("t.jsonl"),
+        )
+        self.assertEqual(zero_payload["initial_sun"], 0)
+        self.assertFalse(zero_payload["reset_card_cds_on_start"])
+
+        neg_payload = build_run_config(
+            lineup,
+            SessionOptions(script_path=Path("s.cpp"), lineup_input="0,2c 1 1 1 0", initial_sun=-1),
+            telemetry_path=Path("t.jsonl"),
+        )
+        self.assertIsNone(neg_payload["initial_sun"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            ws_dir = init_workspace(base, "sun_ws", "0,2c 1 1 1 0", rounds=1, speed=5.0)
+            (ws_dir / "workspace.toml").write_text(
+                (ws_dir / "workspace.toml").read_text(encoding="utf-8")
+                + "initial_sun = 5000\nreset_card_cds_on_start = false\n",
+                encoding="utf-8",
+            )
+            cfg_dir = base / "cfg"
+            cfg_dir.mkdir()
+            run_toml = cfg_dir / "keep_save.toml"
+            run_toml.write_text(
+                'workspace = "../workspaces/sun_ws"\ninitial_sun = -1\n',
+                encoding="utf-8",
+            )
+            run_json = cfg_dir / "null_sun.json"
+            run_json.write_text(
+                json.dumps({
+                    "workspace": "../workspaces/sun_ws",
+                    "initial_sun": None,
+                    "reset_card_cds_on_start": True,
+                }),
+                encoding="utf-8",
+            )
+            self.assertIsNone(load_run_config_file(run_toml)["initial_sun"])
+            self.assertIsNone(load_run_config_file(run_json)["initial_sun"])
+            self.assertTrue(load_run_config_file(run_json)["reset_card_cds_on_start"])
+
+            bad_sun = cfg_dir / "bad_sun.toml"
+            bad_sun.write_text("initial_sun = true\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_run_config_file(bad_sun)
+
+            build_dir = base / "build"
+            local_toml = base / "local.toml"
+            local_toml.write_text(f'[paths]\nbuild_dir = "{build_dir.as_posix()}"\n', encoding="utf-8")
+
+            # TOML initial_sun = -1 overrides workspace 5000 -> null in JSON; CLI --initial-sun 0 overrides to 0.
+            with patch.dict(os.environ, {"TEMP": str(base / "fb")}, clear=False):
+                with redirect_stdout(StringIO()):
+                    rc = main([
+                        "run", "--config", str(local_toml), "--run-config", str(run_toml), "--dry-run",
+                    ])
+            self.assertEqual(rc, 0)
+            out1 = json.loads((build_dir / "session" / "run_config.json").read_text(encoding="ascii"))
+            self.assertIsNone(out1["initial_sun"])
+            self.assertFalse(out1["reset_card_cds_on_start"])
+
+            with patch.dict(os.environ, {"TEMP": str(base / "fb")}, clear=False):
+                with redirect_stdout(StringIO()):
+                    rc = main([
+                        "run", "--config", str(local_toml), "--run-config", str(run_json),
+                        "--initial-sun", "0", "--no-reset-card-cds-on-start", "--dry-run",
+                    ])
+            self.assertEqual(rc, 0)
+            out2 = json.loads((build_dir / "session" / "run_config.json").read_text(encoding="ascii"))
+            self.assertEqual(out2["initial_sun"], 0)
+            self.assertFalse(out2["reset_card_cds_on_start"])
 
 
 if __name__ == "__main__":

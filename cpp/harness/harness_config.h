@@ -67,6 +67,10 @@ struct RunConfig {
     int scene = 2;
     int target_rounds = 3;
     float game_speed = 1.0f;
+    // Round-1 starting sun injected before combat (< 0 keeps the save's native sun).
+    int initial_sun = 8000;
+    // Clear residual save card cooldowns on Round-1 fight entry only (never Round 2+).
+    bool reset_card_cds_on_start = true;
     bool unlimited_sun = false;
     bool auto_collect = true;
     bool background_running = true;
@@ -173,6 +177,21 @@ inline bool LoadRunConfig(RunConfig& cfg, std::string& err_out) {
     if (auto* v = root.get("scene")) cfg.scene = std::clamp(v->as_int(2), 0, 5);
     if (auto* v = root.get("target_rounds")) cfg.target_rounds = std::max(1, v->as_int(3));
     if (auto* v = root.get("game_speed")) cfg.game_speed = static_cast<float>(v->as_double(1.0));
+    if (auto* v = root.get("initial_sun")) {
+        if (v->is_null()) {
+            cfg.initial_sun = -1;
+        } else if (v->is_number() && v->num_val >= static_cast<double>(INT_MIN) &&
+                   v->num_val <= static_cast<double>(INT_MAX) &&
+                   v->num_val == static_cast<int>(v->num_val)) {
+            cfg.initial_sun = static_cast<int>(v->num_val);
+        } else {
+            err_out = "initial_sun must be an integer or null";
+            return false;
+        }
+    }
+    if (auto* v = root.get("reset_card_cds_on_start")) {
+        cfg.reset_card_cds_on_start = v->as_bool(true);
+    }
     if (auto* v = root.get("unlimited_sun")) cfg.unlimited_sun = v->as_bool(false);
     if (auto* v = root.get("auto_collect")) cfg.auto_collect = v->as_bool(true);
     if (auto* v = root.get("background_running")) cfg.background_running = v->as_bool(true);

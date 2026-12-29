@@ -15,6 +15,8 @@ zombie_mode = "average" # 可选：average 或 internal
 # zombies = [0, 2, 16, 23, 32] # 也支持字符串形式 "0,2,16,23,32"
 
 # 游戏环境控制
+initial_sun = 8000               # 仅首轮开局注入初始阳光（战中不锁阳光；设为 -1 保留存档原值）
+reset_card_cds_on_start = true   # 仅首轮进战前清空存档残留卡槽冷却（次轮起保留真实结转）
 unlimited_sun = false
 auto_collect = true
 background_running = true
@@ -28,7 +30,7 @@ launch_if_needed = true
 # timeout = 600
 # idle_timeout = 180
 
-# 核心损坏早停（Fail-Fast）
+# 核心损坏早停（Fail-Fast；依赖 sampling_rules.enabled = true）
 # 默认监控阵型中全部紫卡本体（SeedType 40..47：机枪、双子、忧郁、香蒲、冰瓜、吸金、地刺王、玉米炮）
 # 南瓜壳、空莲叶、花盆与 Script 阶段主动铲种不会触发早停；玉米炮右半格自动归一到左侧炮尾格。
 fail_on_core_loss = true

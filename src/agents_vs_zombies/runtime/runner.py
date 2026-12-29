@@ -334,6 +334,8 @@ class SessionOptions:
     lineup_input: str
     rounds: int = 3
     speed: float = 5.0
+    initial_sun: int | None = 8000
+    reset_card_cds_on_start: bool = True
     unlimited_sun: bool = False
     auto_collect: bool = True
     background_running: bool = True
@@ -491,6 +493,9 @@ def build_run_config(
         raise ValueError(f"rounds must be >= 1, got {options.rounds}")
     if not math.isfinite(options.speed) or options.speed <= 0:
         raise ValueError(f"speed must be > 0, got {options.speed}")
+    if options.initial_sun is not None and type(options.initial_sun) is not int:
+        raise ValueError(f"initial_sun must be an integer or None, got {options.initial_sun!r}")
+    initial_sun_val = None if (options.initial_sun is None or options.initial_sun < 0) else int(options.initial_sun)
     if options.zombie_mode not in ("average", "internal"):
         raise ValueError(f"zombie_mode must be 'average' or 'internal', got {options.zombie_mode!r}")
     rules = dict(options.sampling_rules or {})
@@ -518,6 +523,8 @@ def build_run_config(
         "scene": SCENES.index(lineup.scene),
         "target_rounds": int(options.rounds),
         "game_speed": float(options.speed),
+        "initial_sun": initial_sun_val,
+        "reset_card_cds_on_start": bool(options.reset_card_cds_on_start),
         "unlimited_sun": bool(options.unlimited_sun),
         "auto_collect": bool(options.auto_collect),
         "background_running": bool(options.background_running),

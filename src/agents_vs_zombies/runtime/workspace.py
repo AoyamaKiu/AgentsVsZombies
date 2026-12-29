@@ -21,6 +21,8 @@ RUN_CONFIG_KEYS: frozenset[str] = frozenset({
     "speed",
     "zombies",
     "zombie_mode",
+    "initial_sun",
+    "reset_card_cds_on_start",
     "unlimited_sun",
     "auto_collect",
     "background_running",
@@ -40,6 +42,7 @@ RUN_CONFIG_KEYS: frozenset[str] = frozenset({
 })
 WORKSPACE_META_KEYS: frozenset[str] = frozenset({"name", "scene"})
 _BOOL_KEYS: frozenset[str] = frozenset({
+    "reset_card_cds_on_start",
     "unlimited_sun",
     "auto_collect",
     "background_running",
@@ -111,6 +114,13 @@ def normalize_run_overrides(data: dict, *, base_dir: Path, allow_meta: bool = Fa
             if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
                 raise ValueError("speed must be finite and positive")
             result[key] = float(value)
+        elif key == "initial_sun":
+            if value is None:
+                result[key] = None
+            elif type(value) is int:
+                result[key] = None if value < 0 else value
+            else:
+                raise ValueError("initial_sun must be an integer (negative keeps save sun) or null")
         elif key in ("timeout", "idle_timeout"):
             if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
                 raise ValueError(f"{key} must be finite and non-negative")
