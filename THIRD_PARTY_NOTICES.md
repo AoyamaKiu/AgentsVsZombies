@@ -27,6 +27,10 @@
 | `cpp/injector/injector.cpp` | `popcapgame1.exe` `1.0.0.1051 EN` 版本特征校验（`0x4140c5`）与 `LawnApp*`/`HWND` 就绪门禁（`0x6a9ec0`、`+0x350`） | `AsmVsZombies`（`tools/injector/src/injector.cpp`、`inc/avz_pvz_struct.h`） |
 | `src/agents_vs_zombies/runtime/saves.py` | 六大无尽模式对应存档槽位映射（`DE=11` 至 `RE/ME=15`） | 反编译研究项目（`LawnCommon.cpp`） |
 
+## 轨道格式设计参考
+
+感谢 [BlueRoseMike/pvztools](https://github.com/BlueRoseMike/pvztools)（MIT）。本项目参考其 [轨道格式文档第 4 节](https://github.com/BlueRoseMike/pvztools/blob/main/docs/track-format.md) 的 `.pvzt` 设计，独立实现生效时刻计划的解析与导出，未引入上游代码或运行时依赖。
+
 ## 外部依赖与上游项目致谢
 
 以下第三方项目均不随仓打包或重分发，使用者可通过 `external/manifest.json` 与 `avz-agent deps sync` 从上游仓库自行获取。特此向各项目作者与维护者致谢：

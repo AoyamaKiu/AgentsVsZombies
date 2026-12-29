@@ -1,17 +1,60 @@
 # M2a 棋盘推演与计划检查
 
-`check-plan` 根据阵型、预定波长与操作生效时刻做离线验算。只依赖 Python 3.11+ 标准库。检查器不启动游戏，也不生成 C++。
+`check-plan` 读取 JSON 或 `.pvzt` 计划，根据阵型、预定波长与操作生效时刻做离线验算。只依赖 Python 3.11+ 标准库。检查器不启动游戏，也不生成 C++。
 
 ```text
 python -m agents_vs_zombies check-plan examples/pe10.json
-python -m agents_vs_zombies check-plan examples/pe10.json --detail
+python -m agents_vs_zombies check-plan examples/pe10.pvzt --detail
 python -m agents_vs_zombies check-plan examples/pe24.json --json
 python -m agents_vs_zombies check-plan plan.json --lineup CODE
 ```
 
 默认输出精炼中文总结（按 `P0 / P1 / P2` 分类聚合，便于人工快速审阅日志）；追加 `--detail` 输出完整逐波坐标与时间轴；追加 `--json` 输出完整机器可读结构。退出码 0 表示没有 P0，1 表示有 P0，2 表示输入无效。P1 需要核对实际移动、分支与站位。P2 提示阳光、存冰和换炮条件。零 P0 仍可能有漏炸风险。
 
-## 最小计划
+## 计划格式转换
+
+```text
+python -m agents_vs_zombies plan convert examples/pe10.json
+python -m agents_vs_zombies plan convert examples/pe24.pvzt --to json --output plan.json
+python -m agents_vs_zombies plan convert plan.json --to pvzt --lineup CODE
+```
+
+两条命令优先按 `.json`、`.pvzt` 后缀识别输入。其他文件按首个非空白字符判断，`{` 表示 JSON。`--lineup` 可覆盖文件中的阵型。
+
+`plan convert` 默认转为另一种格式并写到标准输出。`--to` 指定目标格式，`--output` 指定输出文件，禁止覆盖输入。输出前重新解析并核对完整的 `WavePlan`，不一致时返回 2。转换保留展开后的波次、操作顺序与检查参数，合并相同波组，省略注释、别名和说明性字段。
+
+## 紧凑轨道语法
+
+下例与下一节的 JSON 计划等价。完整示例见 [PE10](../examples/pe10.pvzt) 和 [PE24](../examples/pe24.pvzt)。
+
+```text
+scene: PE
+lineup: LI43NMQIf+0BJn+XFVJsVKYzdt9sSCAUtBC4dszuTGQYUlTsWEF5Vg==
+len: 750
+zombies: giga,football,dancing
+repeat: true
+sun: 500
+slots: puff=2
+
+w1~2
+PP 550 @ 25 8.2  # 第 2、5 行各一炮
+```
+
+- 首个波头前使用「字段名: 值」。`len` 和 `speed` 分别是 `wavelength` 和 `game_speed` 的简写。波长可填整数 cs 或秒数（如 `7.5s`），秒数乘 100 后取整到最近的 cs。`zombies` 和 `slots` 用空格或逗号分隔，`zombies: none` 与 `zombies: []` 等价。仅支持默认的 `timing: effect`，拒绝 `operation`。忽略 `rhythm`、`dialect`、`cards`、`protect`。
+- `#` 至行尾为注释。支持全角标点「：，～＠＆；＃」。波头可写 `w1~8,11~18`、`W9-10 len 800 zombies giga`。`w1~8%3` 选第 1、4、7 波，`w1%4` 从第 1 波起每隔 4 波选一次，范围截至第 20 波。各组合并后仍须连续且无重复。
+- `w4~8 cycle` 开始循环，独占一行的 `---` 或 `step` 分隔步骤。波头和 `step` 后可依次加 `len 波长`、`zombies 种类`。
+- 操作格式为「符号 时刻 @ 行号串 列」，`@` 可省略。`;` 等同换行，`&` 右侧省略时刻时沿用前一操作的开始时刻，如 `PP 295 @ 2525 8.8 & I* @ 4 9`。`+N` 相对本波或本步骤上一操作的开始时刻计算。行号串按原序展开，保留重复行。
+
+| 符号 | 含义 |
+| --- | --- |
+| `P S B D`、`PP SS BB DD` | 炮击。双字母至少指定两行 |
+| `E EE` | 收尾炮，`EE` 至少两行。可加目标过滤，如 `E[ADIGGER_ZOMBIE]`、`EE[digger,imp]` |
+| `I I*`、`CORAL CORAL* CORAL:cob` | 现种冰、存冰，以及冰消、存冰消、炮消珊瑚。冰可省坐标 |
+| `A N J` | 樱桃、核弹、辣椒。`A'` 同 `J` |
+| `C c C:卡名 W` | 默认小喷，`W` 同 `C:squash`。末尾加 `!` 表示条件垫材。`C 500~620 25 8` 在 500 cs 种下，620 cs 原位铲除 |
+| `X SHOVEL` | 铲除，默认小喷，可指定卡名，如 `X:tall_nut` |
+
+## 最小 JSON 计划
 
 下例用十炮阵重复检查两波，时间单位为 cs。设第一波刷新为全局时刻 0。
 

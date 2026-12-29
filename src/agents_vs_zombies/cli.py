@@ -141,12 +141,50 @@ def _cmd_lineup(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_check_plan(args: argparse.Namespace) -> int:
-    from agents_vs_zombies.compiler import WavePlan, check_plan, format_report, format_summary_zh
+def _read_plan(path: Path, lineup: str | None):
+    from agents_vs_zombies.compiler import WavePlan
+
+    raw = path.read_text(encoding="utf-8-sig")
+    fmt = path.suffix.lower().lstrip(".")
+    if fmt not in ("json", "pvzt"):
+        fmt = "json" if raw.lstrip().startswith("{") else "pvzt"
+    return WavePlan.from_text(raw, lineup, fmt=fmt), fmt
+
+
+def _cmd_plan_convert(args: argparse.Namespace) -> int:
+    from agents_vs_zombies.compiler import WavePlan, dump_pvzt
 
     try:
-        raw = Path(args.plan).read_text(encoding="utf-8-sig")
-        report = check_plan(WavePlan.from_json(raw, args.lineup))
+        source = Path(args.input)
+        output = Path(args.output) if args.output else None
+        if output and (output.resolve() == source.resolve() or
+                       (output.exists() and output.samefile(source))):
+            raise ValueError("Output would overwrite input")
+        plan, fmt = _read_plan(source, args.lineup)
+        target = args.to or ("pvzt" if fmt == "json" else "json")
+        if target == "pvzt":
+            text = dump_pvzt(plan)
+        else:
+            text = json.dumps(plan.to_dict(), ensure_ascii=False, indent=2) + "\n"
+        if WavePlan.from_text(text, fmt=target) != plan:
+            raise ValueError("Plan round-trip mismatch")
+        if output:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(text, encoding="utf-8", newline="\n")
+        else:
+            print(text, end="")
+    except (OSError, ValueError, OverflowError) as exc:
+        print(f"Plan conversion failed: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+def _cmd_check_plan(args: argparse.Namespace) -> int:
+    from agents_vs_zombies.compiler import check_plan, format_report, format_summary_zh
+
+    try:
+        plan, _ = _read_plan(Path(args.plan), args.lineup)
+        report = check_plan(plan)
     except (OSError, ValueError, OverflowError) as exc:
         print(f"Invalid plan: {exc}", file=sys.stderr)
         return 2
@@ -333,8 +371,17 @@ def build_parser() -> argparse.ArgumentParser:
     diagnose.add_argument("--json", action="store_true")
     diagnose.set_defaults(handler=_cmd_diagnose)
 
-    check = subparsers.add_parser("check-plan", help="Verify an offline JSON wave plan.")
-    check.add_argument("plan", metavar="plan.json")
+    plan = subparsers.add_parser("plan", help="Wave plan tools.")
+    actions = plan.add_subparsers(dest="action", required=True)
+    convert = actions.add_parser("convert", help="Convert between JSON and .pvzt plans.")
+    convert.add_argument("input")
+    convert.add_argument("--to", choices=("pvzt", "json"), help="Default: the other format.")
+    convert.add_argument("--output", metavar="PATH")
+    convert.add_argument("--lineup", metavar="CODE", help="Override the plan lineup.")
+    convert.set_defaults(handler=_cmd_plan_convert)
+
+    check = subparsers.add_parser("check-plan", help="Verify an offline JSON or .pvzt wave plan.")
+    check.add_argument("plan", metavar="PLAN")
     check.add_argument("--lineup", metavar="CODE", help="Override the plan lineup.")
     check.add_argument("--detail", action="store_true", help="Emit full wave-by-wave coordinate report.")
     check.add_argument("--json", action="store_true", help="Emit JSON.")

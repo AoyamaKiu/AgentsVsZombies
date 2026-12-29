@@ -1,0 +1,23 @@
+scene: PE
+lineup: LI43NMQIf+0BJn+XFVJsVKYzdt9sSCAUtBC4dszuTGQYUlTsWEF5Vg==
+len: 750
+speed: 3
+
+w1~8,11~18
+PP 550 @ 25 8.2
+
+w9,19 len 3000
+PP 550 @ 25 8.2
+EE 1300 @ 25 8.2
+EE 2050 @ 25 8.2
+EE 2800 @ 25 8.2
+
+w10 len 800
+PP 600 @ 25 8.8 & A @ 5 9
+
+w20 len 3050
+CORAL 100 @ 3 8
+PP 600 @ 25 8.25
+EE 1300 @ 25 8.2
+EE 2050 @ 25 8.2
+EE 2800 @ 25 8.2

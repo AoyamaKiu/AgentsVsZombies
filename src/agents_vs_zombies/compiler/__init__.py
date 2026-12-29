@@ -2,6 +2,7 @@
 
 from .checker import check_plan
 from .ir import PlanOp, WavePlan, WaveSpec
+from .pvzt import dump_pvzt, parse_pvzt
 from .report import PlanReport, format_report, format_summary_zh
 
 __all__ = [
@@ -10,6 +11,8 @@ __all__ = [
     "WaveSpec",
     "PlanReport",
     "check_plan",
+    "dump_pvzt",
+    "parse_pvzt",
     "format_report",
     "format_summary_zh",
 ]
