@@ -86,8 +86,15 @@ struct RunConfig {
     bool has_fail_fast_cells = false;
     std::vector<std::pair<int, int>> fail_fast_cells;
     std::string telemetry_path;
+    std::string checkpoints_dir;
+    int checkpoint_window = 5;
+    bool resume_save_mode = false;
     std::string config_path;
     std::vector<LineupCell> lineup_cells;
+
+    bool PreserveSave(int round_index) const {
+        return resume_save_mode && round_index == 1;
+    }
 };
 
 // Matches ConstEnums.h:1052-1059 SEED_GATLINGPEA (40) .. SEED_COBCANNON (47).
@@ -176,6 +183,23 @@ inline bool LoadRunConfig(RunConfig& cfg, std::string& err_out) {
     if (auto* v = root.get("game_mode")) cfg.game_mode = std::clamp(v->as_int(13), 0, 73);
     if (auto* v = root.get("scene")) cfg.scene = std::clamp(v->as_int(2), 0, 5);
     if (auto* v = root.get("target_rounds")) cfg.target_rounds = std::max(1, v->as_int(3));
+    if (auto* v = root.get("resume_save_mode")) cfg.resume_save_mode = v->as_bool(false);
+    if (auto* v = root.get("checkpoint_window")) {
+        if (!v->is_number() || v->num_val < 0 || v->num_val > INT_MAX ||
+            v->num_val != static_cast<int>(v->num_val)) {
+            err_out = "checkpoint_window must be a non-negative integer within int range";
+            return false;
+        }
+        cfg.checkpoint_window = static_cast<int>(v->num_val);
+    }
+    if (auto* v = root.get("checkpoints_dir")) {
+        if (!v->is_string() || std::any_of(v->str_val.begin(), v->str_val.end(),
+                [](unsigned char ch) { return ch == 0 || ch > 127; })) {
+            err_out = "checkpoints_dir must be an ASCII path";
+            return false;
+        }
+        cfg.checkpoints_dir = v->str_val;
+    }
     if (auto* v = root.get("game_speed")) cfg.game_speed = static_cast<float>(v->as_double(1.0));
     if (auto* v = root.get("initial_sun")) {
         if (v->is_null()) {

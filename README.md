@@ -20,7 +20,7 @@
 | 阵型解析与体检 | `avz-agent lineup` / `analyze` | RFC 1437 阵型码无损编解码、后场/蹦极/小鬼/矿工几何审计与单怪自然输出评估 |
 | 离线计划推演 | `avz-agent check-plan` / `plan convert` | 兼容扩展版 `.pvzt` 与 JSON 往返转换；支持双端波长压力情景（`--pressure`）、操作双边安全窗、微延迟抖动探测（`--jitter-cs`）与推演态血量块 |
 | 骨架生成与防膨胀检查 | `avz-agent gen-script` / `check-script` | 单向生成三层结构纯净 `AvZ2` C++20 骨架；离线拦截语法/API 红线、P2 代码膨胀预警及可选 32 位 Clang 语法预检 |
-| 真机闭环与早停诊断 | `avz-agent run` / `diagnose` | 支持统一配置 `--run-config`（`.toml`/`.json`）、首轮阳光与卡冷注入、紫卡核心损坏早停（Fail-Fast）、帧内血量块聚类与中文战报归档 |
+| 真机闭环与早停诊断 | `avz-agent run` / `diagnose` | 支持统一配置 `--run-config`（`.toml`/`.json`）、首轮阳光与卡冷注入、紫卡核心损坏早停（Fail-Fast）、跨轮滚动波次存档窗口（`--checkpoint-mode` / `--checkpoint-window`）、中途快照复现（`--resume-save`）、帧内血量块聚类与中文战报归档 |
 
 ## 零基础快速上手
 
@@ -53,8 +53,10 @@
    # 编辑 config/local.toml，填入游戏与 llvm-mingw 路径后执行自检
    avz-agent doctor
    avz-agent init-workspace demo --lineup $code
-   # 在 workspaces/demo/script.cpp 补全策略代码后执行真机跑局（默认开启紫卡核心损坏早停）
+   # 在 workspaces/demo/script.cpp 补全策略代码后执行真机跑局（默认开启紫卡核心损坏早停，战败时自动归档近 5 波快照）
    avz-agent run --workspace workspaces/demo --capture-incidents
+   # 若第 14 波战败，改完脚本后可直接从归档快照复现并继续向后验证
+   avz-agent run --workspace workspaces/demo --resume-save workspaces/demo/runs/<run>/checkpoints/r1_w13.dat
    ```
 
 > [!WARNING]

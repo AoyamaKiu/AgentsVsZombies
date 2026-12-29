@@ -10,6 +10,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import threading
 from contextlib import contextmanager
@@ -27,8 +28,10 @@ from agents_vs_zombies.diagnostics.report import format_loss_reason_zh
 from agents_vs_zombies.parser.lineup import SCENES, Lineup, parse_lineup
 from agents_vs_zombies.runtime.builder import BuildArtifacts, build_session
 from agents_vs_zombies.runtime.config import RuntimeConfig
-from agents_vs_zombies.runtime.saves import StageResult, get_scene_save_spec, stage_empty_save
-from agents_vs_zombies.runtime.workspace import archive_run, convert_incidents
+from agents_vs_zombies.runtime.saves import (
+    StageResult, get_scene_save_spec, stage_empty_save, stage_save_file, validate_save_file,
+)
+from agents_vs_zombies.runtime.workspace import archive_run, convert_incidents, validate_checkpoints
 
 
 # Matches SEED_GATLINGPEA (40) through SEED_COBCANNON (47) in ConstEnums.h:
@@ -355,6 +358,9 @@ class SessionOptions:
     fail_on_core_loss: bool = True
     fail_fast_add: tuple[tuple[int, int], ...] = ()
     fail_fast_remove: tuple[tuple[int, int], ...] = ()
+    checkpoint_mode: str = "on_loss"
+    checkpoint_window: int = 5
+    resume_save: str | Path | None = None
 
 
 @dataclass(frozen=True)
@@ -384,6 +390,7 @@ class SessionSummary:
     timeout_reason: str | None = None
     loss_reason: str | None = None
     loss_detail: dict | None = None
+    checkpoints_dir: Path | None = None
 
     @property
     def ok(self) -> bool:
@@ -498,6 +505,16 @@ def build_run_config(
     initial_sun_val = None if (options.initial_sun is None or options.initial_sun < 0) else int(options.initial_sun)
     if options.zombie_mode not in ("average", "internal"):
         raise ValueError(f"zombie_mode must be 'average' or 'internal', got {options.zombie_mode!r}")
+    validate_checkpoints(options.checkpoint_mode, options.checkpoint_window)
+    checkpoints_dir = ""
+    if options.checkpoint_mode != "off" and options.checkpoint_window:
+        checkpoints_dir = (telemetry_path.parent / "checkpoints").as_posix()
+        if not checkpoints_dir.isascii():
+            raise ValueError("checkpoints_dir must be an ASCII path")
+    if options.resume_save is not None:
+        if not options.stage_save:
+            raise ValueError("resume_save requires stage_save=true (remove --no-stage-save)")
+        validate_save_file(options.resume_save)
     rules = dict(options.sampling_rules or {})
     validate_compound_ops(rules.get("compound_ops", ()))
     if "diagnostics" in rules:
@@ -522,6 +539,10 @@ def build_run_config(
         "game_mode": spec.game_mode,
         "scene": SCENES.index(lineup.scene),
         "target_rounds": int(options.rounds),
+        "checkpoint_mode": options.checkpoint_mode,
+        "checkpoint_window": options.checkpoint_window,
+        "checkpoints_dir": checkpoints_dir,
+        "resume_save_mode": options.resume_save is not None,
         "game_speed": float(options.speed),
         "initial_sun": initial_sun_val,
         "reset_card_cds_on_start": bool(options.reset_card_cds_on_start),
@@ -887,6 +908,8 @@ def format_session_summary(summary: SessionSummary) -> str:
         lines.append(f"[SUMMARY] flags_before={summary.flags_before} flags_after={summary.flags_after}")
     if summary.dll_path is not None:
         lines.append(f"[SUMMARY] dll={summary.dll_path}")
+    if summary.checkpoints_dir is not None:
+        lines.append(f"[SUMMARY] checkpoints={summary.checkpoints_dir}")
     for idx, rnd in enumerate(summary.rounds_detail, 1):
         lines.append(
             f"  - round {rnd.get('round_index', idx)}: "
@@ -932,7 +955,7 @@ def run_session(
     log: Callable[[str], None] = print,
 ) -> SessionSummary:
     """Execute the full build -> save stage -> launch -> inject -> watch lifecycle."""
-    _, lineup = resolve_lineup(options.lineup_input, repo_root=config.repo_root)
+    lineup_code, lineup = resolve_lineup(options.lineup_input, repo_root=config.repo_root)
     spec = get_scene_save_spec(lineup.scene)
 
     run_dir = config.build_dir / "session"
@@ -955,6 +978,15 @@ def run_session(
         base.mkdir(parents=True, exist_ok=True)
         incidents = Path(tempfile.mkdtemp(prefix="run_", dir=base))
         rules["incidents_dir"] = incidents.as_posix()
+    checkpoints = None
+    if not options.dry_run and payload["checkpoints_dir"]:
+        # Preserve an ASCII Windows short path even when its long form contains Unicode.
+        base = Path(payload["checkpoints_dir"]).absolute()
+        if not str(base).isascii():
+            raise ValueError("The resolved checkpoints directory must be ASCII-only")
+        base.mkdir(parents=True, exist_ok=True)
+        checkpoints = Path(tempfile.mkdtemp(prefix="run_", dir=base))
+        payload["checkpoints_dir"] = checkpoints.as_posix()
     payload_text = json.dumps(payload, indent=2, ensure_ascii=True)
     fallback_path = _write_run_config_files(run_config_path, payload_text)
     fb_note = f" (synced fallback: {fallback_path})" if fallback_path else ""
@@ -974,8 +1006,8 @@ def run_session(
             result="dry_run",
         )
 
-    telemetry_path.unlink(missing_ok=True)
     try:
+        telemetry_path.unlink(missing_ok=True)
         with _interrupt_signals():
             summary = _execute_session(config, options, lineup, run_config_path, telemetry_path, log)
     except KeyboardInterrupt:
@@ -983,6 +1015,10 @@ def run_session(
         summary = SessionSummary(run_config_path, telemetry_path, lineup.scene, spec.game_mode,
                                  options.rounds, len(ends), "aborted", rounds_detail=tuple(ends),
                                  events_count=count, interrupted=True)
+    except Exception:
+        if checkpoints and not any(checkpoints.iterdir()):
+            checkpoints.rmdir()
+        raise
     if not telemetry_path.exists():
         # The process can exit before the first harness write.
         telemetry_path.touch()
@@ -998,11 +1034,36 @@ def run_session(
     if not summary.events_count:
         report.warnings.append("未收到完整遥测事件")
     text = format_battle_report_zh(report)
-    if options.workspace_dir is not None:
-        archive = archive_run(options.workspace_dir, run_config_path, telemetry_path, text, incidents,
-                              hp_chunks_text=format_hp_chunks_report_zh(report))
+    lost = (summary.result == "loss" or bool(summary.loss_reason) or report.session.get("result") == "loss"
+            or any(r.get("result") == "loss" for r in (*summary.rounds_detail, *report.rounds)))
+    if checkpoints and ((options.checkpoint_mode == "on_loss" and not lost)
+                        or not any(checkpoints.glob("*.dat"))):
+        shutil.rmtree(checkpoints)
+        checkpoints = None
+    archived_checkpoints = None
+    if options.workspace_dir is not None or checkpoints:
+        # Standalone snapshots also need a unique archive so a later run can resume them.
+        resume_args = ()
+        if checkpoints:
+            if options.workspace_dir:
+                resume_args += ("--workspace", str(options.workspace_dir.resolve()))
+            if config.config_file:
+                resume_args += ("--config", str(config.config_file.resolve()))
+            resume_args += ("--script", str(Path(options.script_path).resolve()), "--lineup", lineup_code,
+                            "--rounds", str(options.rounds), "--stage-save")
+        archive = archive_run(options.workspace_dir or run_dir, run_config_path, telemetry_path, text,
+                              incidents, hp_chunks_text=format_hp_chunks_report_zh(report),
+                              checkpoints_dir=checkpoints, resume_args=resume_args)
+        if checkpoints:
+            archived_checkpoints = archive / "checkpoints"
         report_path = archive / "battle_report.md"
         text = report_path.read_text(encoding="utf-8")
+        if options.workspace_dir is None:
+            # Keep the standalone latest report usable alongside the immutable archive.
+            prefix = archive.relative_to(run_dir).as_posix()
+            latest = text.replace("`checkpoints/", f"`{prefix}/checkpoints/")
+            latest = latest.replace("事故截图 incidents/", f"事故截图 {prefix}/incidents/")
+            (run_dir / "battle_report.md").write_text(latest, encoding="utf-8")
     else:
         if incidents:
             text = convert_incidents(incidents, incidents, text)
@@ -1010,7 +1071,7 @@ def run_session(
         report_path.write_text(text, encoding="utf-8")
     log(text)
     log(f"[RUN] {report_path}")
-    return replace(summary, report_path=report_path)
+    return replace(summary, report_path=report_path, checkpoints_dir=archived_checkpoints)
 
 
 def _execute_session(config: RuntimeConfig, options: SessionOptions, lineup: Lineup,
@@ -1028,10 +1089,13 @@ def _execute_session(config: RuntimeConfig, options: SessionOptions, lineup: Lin
             raise ValueError("userdata_dir is not configured (%PROGRAMDATA% missing).")
         if is_process_running(GAME_PROCESS_NAME):
             log(
-                f"[WARN] {GAME_PROCESS_NAME} is already running while staging {spec.filename}; "
+                f"[WARN] {GAME_PROCESS_NAME} is already running while staging a save; "
                 "ensure the game is on the main menu so it reads the staged save on level entry."
             )
-        save_stage = stage_empty_save(lineup.scene, config.saves_dir, config.userdata_dir)
+        if options.resume_save is not None:
+            save_stage = stage_save_file(Path(options.resume_save), lineup.scene, config.userdata_dir)
+        else:
+            save_stage = stage_empty_save(lineup.scene, config.saves_dir, config.userdata_dir)
         bak_note = f" (cold backup created: {save_stage.backup_path})" if save_stage.backup_created else ""
         log(f"[RUN] Staged {save_stage.source_path.name} -> {save_stage.target_path}{bak_note}")
 

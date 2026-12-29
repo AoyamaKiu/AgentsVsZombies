@@ -9,6 +9,7 @@
 | `LICENSE` | GPL-3.0 许可文本副本，与仓库根目录 `LICENSE`（`GPL-3.0-only`）内容一致 |
 | `harness/json_mini.h` | 零依赖 JSON（JavaScript 对象表示法）解析器与字符串转义工具 |
 | `harness/harness_config.h` | 读取 `run_config.json`（优先环境变量 `AGENT_PVZ_RUN_CONFIG`，回退 `%TEMP%\agent_pvz\run_config.json`；由 `agents_vs_zombies.runtime.runner` 兼容注入） |
+| `harness/checkpoints.h` | 跨轮滚动波次存档队列、纯 ASCII 路径写入校验与窗口淘汰逻辑 |
 | `harness/pvz_lineup_ops.{h,cpp}` | 进程内原生布阵、清场、蘑菇唤醒、土豆雷与阳光菇催熟、玉米炮首帧就绪重置及返回主界面 |
 | `harness/harness.cpp` | 高优先级 AvZ2 有序钩子（`-10000` / `10000`）、多轮状态追踪、自动进关与 JSONL（换行分隔 JSON）遥测输出 |
 | `harness/telemetry.{h,cpp}` | 双点观测、操作关联、固定阵型损伤、刷新与快照合并 |
@@ -44,6 +45,9 @@ i686-w64-mingw32-clang++.exe -shared -m32 -fexperimental-library -static-libgcc 
   "capture_avz_logger": true,
   "fail_on_core_loss": true,
   "fail_fast_cells": [[3, 1], [3, 6]],
+  "checkpoints_dir": "C:/Temp/agent_pvz/checkpoints",
+  "checkpoint_window": 5,
+  "resume_save_mode": false,
   "sampling_rules": {
     "enabled": true,
     "merge_window_cs": 5,
@@ -64,6 +68,22 @@ i686-w64-mingw32-clang++.exe -shared -m32 -fexperimental-library -static-libgcc 
 - `BeforeScript<-10000>` 将 AvZ 内部 WARNING、ERROR 转给 `HarnessLogger`。关闭采样仍保留日志和旧事件。显式关闭日志接管会恢复上游默认行为。用户直接调用的弹窗、上游异常处理直接调用的 `AMsgBox::Show` 不经过内部日志器。
 - `BeforeTick<-10000>` 读取上次原生更新结果，`AfterTick<10000>` 比较同一时钟内脚本造成的变化。首帧由 `EnterFight` 建立基线。每轮按 `GameClock` 去重，普通帧只更新内存。探针在脚本执行后按 `ANowTime(wave)` 精确匹配，每轮每条至多触发一次。负时刻要求 AvZ 已知该波刷新时间。
 - 启用截图并设置 ASCII 目录后，每轮首次 `core` 损失和战败各触发一次，同一轮同一时钟共用一次尝试。上限按会话计算，含失败。游戏线程只复制客户区像素，后台写入 24 位无压缩 BMP，回合结束前收齐结果。最小化、无效窗口或 GDI 错误会记录失败。遮挡或渲染模式也可能影响像素内容。
+
+## 滚动存档与复现保护
+
+脚手架支持按波次维护固定容量的滚动存档窗口，配合复现保护模式用于单波故障定位与跨轮续跑验证。
+
+| 参数名 | 类型 | 必填 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `checkpoints_dir` | `string` | 否 | 纯 ASCII 临时快照目录；为空串时关闭波次存档 |
+| `checkpoint_window` | `int` | 否 | 跨轮连续保留的最近波数；默认 `5`，设为 `0` 时关闭 |
+| `resume_save_mode` | `bool` | 否 | 默认 `false`；设为 `true` 时保护首轮存档现场 |
+
+写入与保护规则如下：
+
+- **波次写入与跨轮淘汰**：`AfterTick` 在激活轮次首次观测到新波次（`1 <= wave <= total_wave`）时，调用 `AAsm::SaveGame` 写入 `r<round>_w<wave>.dat` 并输出 `checkpoint` 事件。队列跨轮连续滚动，仅在写入成功且文件非空后淘汰队首旧快照；写入失败时输出 `harness_error` 并保留现有窗口。
+- **首轮现场保护**：当 `resume_save_mode == true` 且 `round_index == 1` 时，脚手架跳过布阵（`ApplyLineupToBoard`）、首轮阳光覆写（`initial_sun`）、清卡槽冷却（`ResetAllSeedCardCds`）、重置炮就绪（`ResetAllCobCannonsReady`）与出怪注入（`ApplyZombiesIfConfigured`），完整保留快照内的战场状态。倍速、显式开启的无限阳光、自动收集、遥测采样与核心损坏早停照常生效。
+- **后续轮次恢复**：从第二轮（`round_index >= 2`）起恢复常规跨轮设置，沿用 `target_rounds` 继续向后验证。
 
 ## 核心损坏早停
 
@@ -100,6 +120,7 @@ i686-w64-mingw32-clang++.exe -shared -m32 -fexperimental-library -static-libgcc 
 | `anomaly` 的 `kind=avz_warn / avz_error` | `message` 立即写出。当前战斗帧已有采样时附 `zombies`。 |
 | `extra_probe` | `wave, rel_t, label, zombies`，波次按探针配置。 |
 | `incident_capture` | `incident_id, incident_clock, capture_clock, bmp_path, width, height, ok, error`。文件名为 `r<round>_w<wave>_c<clock>.bmp`。成功时 `error` 为空字符串。 |
+| `checkpoint` | `round_index, wave, file, game_clock, sun, cob_count`。文件名为 `r<round>_w<wave>.dat`，由上层运行器按 `checkpoint_mode` 决定是否归档并生成 `manifest.json`。 |
 
 `zombies`、`pre_zombies`、`post_zombies` 均为紧凑数组，每只按 `[id,row,type,hp,max_hp,x,from_wave,phase,flags,one_hp,one_max_hp,two_hp,two_max_hp]` 排列。三对血量分别表示本体、一类防具（头盔）、二类防具（盾）的当前值和最大值。离线聚类与伤害统计使用本体加一类防具，二类盾单列。历史 10 元组末项 `armor_hp` 无法拆分，按一类防具处理，新增三项补零。
 
@@ -109,7 +130,7 @@ i686-w64-mingw32-clang++.exe -shared -m32 -fexperimental-library -static-libgcc 
 
 ## 离线帧测试
 
-`harness/tests/frames.cpp` 使用 AvZ 的真实结构访问器和合成内存，不启动游戏，覆盖双点观测、操作关联、快照合并、紫卡默认早停、南瓜壳与莲叶花盆过滤、脚本主动铲炮过滤、蹦极状态 `1/2` 判定、自定义 `fail_fast_cells` 与 `LoadRunConfig` 解析。用 Python `subprocess.run` 调用上述 i686 编译器，传入 `-std=c++20 -m32 -fexperimental-library -static -Wall -O2 -Icpp/harness/tests -I<avz>/inc cpp/harness/tests/frames.cpp cpp/harness/telemetry.cpp cpp/harness/incident.cpp -lgdi32 -luser32 -o <临时目录>/frames.exe` 后运行产物。测试专用头目录只用于此目标。生产构建由 `builder.py` 自动收集 `cpp/harness/` 顶层所有 `.cpp`。
+`harness/tests/frames.cpp` 使用 AvZ 的真实结构访问器和合成内存，不启动游戏，覆盖双点观测、操作关联、快照合并、紫卡默认早停、南瓜壳与莲叶花盆过滤、脚本主动铲炮过滤、蹦极状态 `1/2` 判定、自定义 `fail_fast_cells`、跨轮滚动存档淘汰、空文件写盘保护与 `LoadRunConfig` 解析。用 Python `subprocess.run` 调用上述 i686 编译器，传入 `-std=c++20 -m32 -fexperimental-library -static -Wall -O2 -Icpp/harness/tests -I<avz>/inc cpp/harness/tests/frames.cpp cpp/harness/telemetry.cpp cpp/harness/incident.cpp -lgdi32 -luser32 -o <临时目录>/frames.exe` 后运行产物。测试专用头目录只用于此目标。生产构建由 `builder.py` 自动收集 `cpp/harness/` 顶层所有 `.cpp`。
 
 ## 上游代码与偏移溯源
 

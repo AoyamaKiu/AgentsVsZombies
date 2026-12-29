@@ -16,6 +16,9 @@ workspaces/<name>/
         ├── telemetry.jsonl
         ├── battle_report.md
         ├── hp_chunks.md
+        ├── checkpoints/
+        │   ├── manifest.json
+        │   └── r1_w14.dat
         └── incidents/
 ```
 
@@ -30,6 +33,7 @@ workspaces/<name>/
 | `runs/*/battle_report.md` | 中文战报，包含各轮概况、异常、疑似漏炸和最小前线净距 |
 | `runs/*/hp_chunks.md` | 逐检查点血量块，旧日志同株连续受损按 50 cs 折叠，保留末次快照 |
 | `runs/*/incidents/` | 可选事故截图，优先使用 PNG。转换失败时保留 BMP |
+| `runs/*/checkpoints/` | 按轮、波排序的存档与清单。清单记录文件名、轮次、波号、游戏时钟、阳光、炮数与字节数 |
 
 ## 操作流程
 
@@ -63,12 +67,29 @@ avz-agent diagnose "$run/telemetry.jsonl" --lineup $code --json --output "$run/d
 | `initial_sun` / `reset_card_cds_on_start` | 整数 / 布尔 | 否 | 仅首轮注入初始阳光（默认 `8000`，负值或 `null` 保留存档原值）与清空存档残留卡槽冷却（默认 `true`） |
 | `unlimited_sun` / `auto_collect` / `background_running` | 布尔 | 否 | 无限阳光、自动收集与后台运行补丁开关 |
 | `reset_lineup_each_round` / `reset_cobs_each_round` | 布尔 | 否 | 跨轮次重置全阵或重置玉米炮就绪状态 |
-| `capture_avz_logger` / `stage_save` / `launch_if_needed` | 布尔 | 否 | 日志接管、空白存档投放与自动启动游戏开关 |
+| `capture_avz_logger` / `stage_save` / `launch_if_needed` | 布尔 | 否 | 日志接管、存档投放与自动启动游戏开关 |
+| `checkpoint_mode` | 字符串 | 否 | 默认 `on_loss` 仅战败时归档，`always` 有快照即归档，`off` 关闭 |
+| `checkpoint_window` | 非负整数 | 否 | 跨轮保留最近 N 波，默认 5，设为 0 关闭 |
+| `resume_save` | 路径 | 否 | 与阵型场景匹配的非空 `.dat` 文件，相对路径从配置文件所在目录解析，需开启 `stage_save` |
 | `timeout` / `idle_timeout` | 数值 | 否 | 总时限与静默时限（秒）；`0` 表示关闭 |
 | `fail_on_core_loss` | 布尔 | 否 | 核心损坏早停总开关，默认 `true` |
 | `fail_fast_add` / `fail_fast_remove` | 数组或字符串 | 否 | 1 起坐标增删列表（如 `["2-3", "6-3"]`、`[[2, 3]]` 或 `"2-3,6-3"`） |
 | `capture_incidents` / `max_incidents` | 布尔 / 整数 | 否 | 事故截图开关与单次会话截图上限 |
 | `sampling_rules` | 表或路径 | 否 | 采样与诊断过滤规则对象，或外部 JSON 文件路径 |
+
+## 滚动存档与复现
+
+每波首次观测时保存一次快照。窗口设为 `5` 时，第二轮第 3 波可连续保留首轮第 19、20 波与第二轮第 1 至 3 波。战报的「复现快照」小节提供最近一波的 PowerShell 复现命令；独立运行的快照归档于构建目录的 `session/runs/` 下。
+
+```powershell
+avz-agent run --workspace workspaces/demo --checkpoint-mode always --checkpoint-window 5
+$run = Get-ChildItem workspaces/demo/runs -Directory | Sort-Object LastWriteTime | Select-Object -Last 1
+$latest = (Get-Content "$run/checkpoints/manifest.json" -Raw | ConvertFrom-Json)[-1].file
+avz-agent run --workspace workspaces/demo --resume-save "$run/checkpoints/$latest"
+```
+
+- **快照选点取舍**：选用第 `W` 波快照时，该波已刷出的僵尸分布固定，适合调试正时刻应急操作；选用第 `W-1` 或 `W-2` 波快照时，可完整经过第 `W` 波的负时刻预判窗口。
+- **首轮现场保护**：复现投放前首次覆盖槽位会保留 `.bak.orig` 冷备份。当前轮计入 `rounds`，脚手架保留阵型、阳光、卡槽冷却、玉米炮冷却与当前出怪，不覆写现场；倍速、显式开启的无限阳光、自动收集、早停监控与策略脚本照常运行。第二轮起恢复常规跨轮设置。
 
 ## 核心损坏早停
 

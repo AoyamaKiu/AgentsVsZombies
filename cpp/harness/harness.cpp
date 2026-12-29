@@ -9,6 +9,7 @@
 // License: GPL-3.0 (see cpp/LICENSE).
 
 #include "harness_config.h"
+#include "checkpoints.h"
 #include "json_mini.h"
 #include "pvz_lineup_ops.h"
 #include "telemetry.h"
@@ -41,6 +42,7 @@ constexpr int kEnterGameMaxRetries = 10;
 
 struct HarnessState {
     RunConfig cfg;
+    std::deque<CheckpointEntry> checkpoints;
     bool config_loaded = false;
     bool session_started = false;
     bool session_ended = false;
@@ -177,13 +179,35 @@ void CollectBasicItems() {
 }
 
 void ApplyZombiesIfConfigured() {
-    if (g_state.cfg.zombies.empty())
+    if (g_state.cfg.zombies.empty() || g_state.cfg.PreserveSave(g_state.round_index))
         return;
     ASetZombieMode mode = (g_state.cfg.zombie_mode == "internal")
                               ? ASetZombieMode::INTERNAL
                               : ASetZombieMode::AVERAGE;
     ASetZombies(g_state.cfg.zombies, mode);
     g_state.zombies_applied_this_round = true;
+}
+
+// Place before AScript so ACobManager sees the lineup, with a fallback on fight entry.
+void PrepareLineup() {
+    if (g_state.cfg.PreserveSave(g_state.round_index))
+        return;
+    if (!g_state.lineup_placed_this_round && !g_state.cfg.lineup_cells.empty() &&
+        (g_state.round_index == 1 || g_state.cfg.reset_lineup_each_round)) {
+        g_state.last_placement_stats = ApplyLineupToBoard(g_state.cfg);
+        g_state.lineup_placed_this_round = true;
+    } else if (g_state.round_index == 1 || g_state.cfg.reset_cobs_each_round) {
+        auto [cob_count, cobs_reset] = ResetAllCobCannonsReady();
+        g_state.last_placement_stats.cob_count = cob_count;
+        g_state.last_placement_stats.cobs_reset += cobs_reset;
+    }
+}
+
+void PrepareSun(AMainObject& board) {
+    if (g_state.round_index == 1 && !g_state.cfg.resume_save_mode && g_state.cfg.initial_sun >= 0)
+        board.Sun() = g_state.cfg.initial_sun;
+    if (g_state.cfg.unlimited_sun && board.Sun() < 8000)
+        board.Sun() = 8000;
 }
 
 // Clear residual card cooldowns carried over from a template save on Round 1 only.
@@ -334,28 +358,13 @@ protected:
         // Keep preview pan, card selection, and "Ready, Set, Plant!" at natural 1.0x speed.
         // Configured game_speed is applied in EnterFight<-10000> once combat starts.
         ASetGameSpeed(1.0f);
-        if (g_state.round_index == 1 && g_state.cfg.initial_sun >= 0) {
-            main_obj->Sun() = g_state.cfg.initial_sun;
-        }
-        if (g_state.cfg.unlimited_sun && main_obj->Sun() < 8000) {
-            main_obj->Sun() = 8000;
-        }
+        PrepareSun(*main_obj);
         g_state.last_sun = main_obj->Sun();
 
         // Apply zombies before user AScript() checks AGetZombieTypeList().
         ApplyZombiesIfConfigured();
 
-        // Place lineup in BeforeScript<-10000> so ACobManager::_BeforeScript() (<-1>)
-        // and user AScript() immediately see all placed plants and Cob Cannons.
-        if (!g_state.cfg.lineup_cells.empty() &&
-            (g_state.round_index == 1 || g_state.cfg.reset_lineup_each_round)) {
-            g_state.last_placement_stats = ApplyLineupToBoard(g_state.cfg);
-            g_state.lineup_placed_this_round = true;
-        } else if (g_state.round_index == 1 || g_state.cfg.reset_cobs_each_round) {
-            auto [cob_count, cobs_reset] = ResetAllCobCannonsReady();
-            g_state.last_placement_stats.cob_count = cob_count;
-            g_state.last_placement_stats.cobs_reset = cobs_reset;
-        }
+        PrepareLineup();
 
         ASetReloadMode(AReloadMode::MAIN_UI_OR_FIGHT_UI);
     }
@@ -379,27 +388,12 @@ protected:
         if (!g_state.zombies_applied_this_round) {
             ApplyZombiesIfConfigured();
         }
-        if (g_state.round_index == 1 && g_state.cfg.initial_sun >= 0) {
-            main_obj->Sun() = g_state.cfg.initial_sun;
-        }
-        if (g_state.cfg.unlimited_sun && main_obj->Sun() < 8000) {
-            main_obj->Sun() = 8000;
-        }
+        PrepareSun(*main_obj);
         int cards_reset = 0;
-        if (g_state.round_index == 1 && g_state.cfg.reset_card_cds_on_start) {
+        if (g_state.round_index == 1 && !g_state.cfg.resume_save_mode && g_state.cfg.reset_card_cds_on_start) {
             cards_reset = ResetAllSeedCardCds(*main_obj);
         }
-
-        // Fallback placement if DLL was injected directly into fight UI (GameUi == 3).
-        if (!g_state.lineup_placed_this_round && !g_state.cfg.lineup_cells.empty() &&
-            (g_state.round_index == 1 || g_state.cfg.reset_lineup_each_round)) {
-            g_state.last_placement_stats = ApplyLineupToBoard(g_state.cfg);
-            g_state.lineup_placed_this_round = true;
-        } else if (g_state.round_index == 1 || g_state.cfg.reset_cobs_each_round) {
-            auto [cob_count, cobs_reset] = ResetAllCobCannonsReady();
-            g_state.last_placement_stats.cob_count = cob_count;
-            g_state.last_placement_stats.cobs_reset += cobs_reset;
-        }
+        PrepareLineup();
 
         g_state.round_active = true;
         g_state.last_game_clock = main_obj->GameClock();
@@ -442,6 +436,27 @@ protected:
 public:
     static void FinishRound();
 };
+
+void RecordCheckpoint(int wave) {
+    std::error_code ec;
+    const auto file = SaveWaveCheckpoint(g_state.cfg, g_state.checkpoints, g_state.round_index,
+                                         wave, AAsm::SaveGame, ec);
+    if (ec)
+        WriteTelemetryLine("{\"event\":\"harness_error\",\"stage\":\"checkpoint\",\"round_index\":" +
+                           std::to_string(g_state.round_index) + ",\"message\":\"Checkpoint I/O error " +
+                           std::to_string(ec.value()) + " at wave " + std::to_string(wave) + "\"}");
+    if (file.empty())
+        return;
+    std::ostringstream oss;
+    oss << "{\"event\":\"checkpoint\""
+        << ",\"round_index\":" << g_state.round_index
+        << ",\"wave\":" << wave
+        << ",\"file\":" << json::EscapeString(file)
+        << ",\"game_clock\":" << g_state.last_game_clock
+        << ",\"sun\":" << g_state.last_sun
+        << ",\"cob_count\":" << g_state.last_cob_count << "}";
+    WriteTelemetryLine(oss.str());
+}
 
 class HarnessAfterTickHook : public AOrderedAfterTickHook<10000> {
 protected:
@@ -570,8 +585,9 @@ protected:
 
         int wave = main_obj->Wave();
         int total_wave = main_obj->TotalWave();
-        if (wave >= 1 && wave <= total_wave && wave > g_state.last_wave_logged) {
+        if (g_state.round_active && wave >= 1 && wave <= total_wave && wave > g_state.last_wave_logged) {
             g_state.last_wave_logged = wave;
+            // Absolute wave number, including when a resumed round starts mid-wave.
             g_state.waves_seen_this_round = std::max(g_state.waves_seen_this_round, wave);
             std::ostringstream oss;
             oss << "{\"event\":\"wave\""
@@ -585,6 +601,7 @@ protected:
                 << ",\"zombie_count\":" << CountLiveZombies()
                 << "}";
             WriteTelemetryLine(oss.str());
+            RecordCheckpoint(wave);
         }
     }
 };

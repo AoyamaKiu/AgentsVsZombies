@@ -1,4 +1,4 @@
-"""Safe high-flag empty-save staging, one-time cold backup, and restore.
+"""Safe template and checkpoint staging, one-time cold backup, and restore.
 
 Save slot numbering matches PvZ GameMode enum values via GetSavedGameName():
 - external/PlantsVsZombies-decompilation/ConstEnums.h:L354-L371
@@ -45,7 +45,7 @@ SCENE_SAVE_SPECS: dict[str, SceneSaveSpec] = {
 
 @dataclass(frozen=True)
 class StageResult:
-    """Outcome of staging an empty save file into userdata."""
+    """Outcome of staging a save file into userdata."""
 
     scene: str
     slot: int
@@ -114,10 +114,35 @@ def stage_empty_save(
     Existing cold backups are never replaced.
     """
     spec = get_scene_save_spec(scene)
-    target_slot = spec.slot if slot is None else slot
     src_path = saves_dir / spec.filename
     if not src_path.is_file():
         raise FileNotFoundError(f"Empty save template not found: {src_path}")
+    return stage_save_file(src_path, scene, userdata_dir, slot=slot, profile_id=profile_id)
+
+
+def validate_save_file(source_path: str | Path) -> Path:
+    path = Path(source_path)
+    if path.suffix.lower() != ".dat":
+        raise ValueError(f"Expected a .dat save file: {path}")
+    if not path.is_file():
+        raise FileNotFoundError(f"Save file not found: {path}")
+    if path.stat().st_size <= 0:
+        raise ValueError(f"Source save file is empty: {path}")
+    return path
+
+
+def stage_save_file(
+    source_path: Path,
+    scene: str,
+    userdata_dir: Path,
+    *,
+    slot: int | None = None,
+    profile_id: int = 1,
+) -> StageResult:
+    """Stage a validated save atomically, preserving the original slot once."""
+    spec = get_scene_save_spec(scene)
+    target_slot = spec.slot if slot is None else slot
+    src_path = validate_save_file(source_path)
 
     userdata_dir.mkdir(parents=True, exist_ok=True)
     target_path = userdata_dir / save_filename_for_slot(target_slot, profile_id=profile_id)

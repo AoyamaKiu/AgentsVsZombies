@@ -183,6 +183,9 @@ avz-agent run --script scripts/<name>.cpp --lineup <CODE> --rounds 3 --speed 3
 - 倍速推荐 **`3` 至 `5`**（对应 `3×`–`5×` 稳定区间）；明确提醒**不要使用 `8`**（长时间多轮压测易出现帧调度与状态同步不稳定）
 - 若用户尚未配置本机外部路径，提示先参照 `config/local.example.toml` 创建 `config/local.toml`，再执行 `avz-agent doctor` 核验环境
 - 实测出现偏离或崩盘时，结合 `battle_report.md`、`hp_chunks.md` 与 `incidents/*.png` 定位根因，回到步骤 2 或步骤 3 给出可选方案，经用户确认后再继续修改
+- 默认开启 `checkpoint_mode = "on_loss"` 与 `checkpoint_window = 5`，战败时自动在 `runs/<ts>/checkpoints/` 归档最近 5 波快照并在战报末尾生成复现命令；修改脚本后可直接用 `--resume-save <path.dat>` 跳过前序波次并继续向后验证多轮稳定性：
+  - 需复现第 `W` 波的**负时刻预判操作**或跨波节奏时，选用第 `W-1` 或 `W-2` 波快照；
+  - 需锁定第 `W` 波已刷出的僵尸分布并调试正时刻应急操作时，直接选用第 `W` 波快照。
 
 ## 仓库参考资料
 

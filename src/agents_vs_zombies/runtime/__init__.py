@@ -35,6 +35,7 @@ from agents_vs_zombies.runtime.saves import (
     get_scene_save_spec,
     restore_save,
     stage_empty_save,
+    stage_save_file,
 )
 from agents_vs_zombies.runtime.script_check import (
     ScriptCheckReport,
@@ -78,4 +79,5 @@ __all__ = [
     "run_static_checks",
     "serialize_lineup_cells",
     "stage_empty_save",
+    "stage_save_file",
 ]

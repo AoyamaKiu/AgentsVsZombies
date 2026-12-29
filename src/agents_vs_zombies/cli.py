@@ -20,6 +20,7 @@ from agents_vs_zombies.parser import encode_lineup_code, parse_lineup, render_li
 from agents_vs_zombies.deps import VALID_PROFILES, get_dependency_status, sync_dependencies
 from agents_vs_zombies.paths import find_repo_root
 from agents_vs_zombies.runtime.workspace import (
+    CHECKPOINT_MODES,
     init_workspace,
     load_run_config_file,
     load_workspace,
@@ -311,8 +312,10 @@ def _collect_cli_run_overrides(args: argparse.Namespace) -> dict:
         overrides["reset_cobs_each_round"] = False
     if args.no_avz_logger:
         overrides["capture_avz_logger"] = False
-    if args.no_stage_save:
-        overrides["stage_save"] = False
+    for key in ("stage_save", "checkpoint_mode", "checkpoint_window", "resume_save"):
+        value = getattr(args, key)
+        if value is not None:
+            overrides[key] = value
     if args.no_launch:
         overrides["launch_if_needed"] = False
     if args.no_fail_on_core_loss:
@@ -378,6 +381,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
             fail_fast_remove=merged.get("fail_fast_remove", ()),
             force_rebuild_base=args.rebuild_base,
             stage_save=merged.get("stage_save", True),
+            checkpoint_mode=merged.get("checkpoint_mode", "on_loss"),
+            checkpoint_window=merged.get("checkpoint_window", 5),
+            resume_save=merged.get("resume_save"),
             launch_if_needed=merged.get("launch_if_needed", True),
             dry_run=args.dry_run,
         )
@@ -547,6 +553,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run_p.add_argument("--workspace", metavar="PATH", default=None, help="Use workspace defaults and archive this run.")
     run_p.add_argument("--capture-incidents", action="store_true")
+    run_p.add_argument("--checkpoint-mode", choices=CHECKPOINT_MODES,
+                       help="Archive wave saves on loss (default), always, or off.")
+    run_p.add_argument("--checkpoint-window", type=int, metavar="N",
+                       help="Keep the last N waves across rounds (default 5, 0 disables).")
+    run_p.add_argument("--resume-save", type=Path, metavar="PATH",
+                       help="Stage a .dat checkpoint and preserve its first-round state.")
     run_p.add_argument("--max-incidents", type=int, default=None, metavar="N")
     run_p.add_argument("--sampling-rules", default=None, metavar="JSON_PATH")
     run_p.add_argument("--no-avz-logger", action="store_true")
@@ -625,7 +637,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="Maximum silence between telemetry events in seconds (automatic by speed, 0 disables).",
     )
     run_p.add_argument("--rebuild-base", action="store_true", help="Force rebuild of libavz.a/libagent_harness.a/injector.exe.")
-    run_p.add_argument("--no-stage-save", action="store_true", help="Skip staging the empty high-flag save.")
+    run_p.add_argument("--stage-save", action=argparse.BooleanOptionalAction,
+                       help="Stage the template or resume save before launch (default enabled).")
     run_p.add_argument("--no-launch", action="store_true", help="Do not launch PvZ if not already running.")
     run_p.add_argument("--dry-run", action="store_true", help="Generate run_config.json without building or launching.")
     run_p.add_argument("--root", default=None, help="Repository root override.")

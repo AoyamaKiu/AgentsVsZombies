@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Synthetic frames, no game or injection. See cpp/README.md for build flags.
 #include "avz.h"
+#include "../checkpoints.h"
 #include "../telemetry.h"
 #include <cassert>
 #include <filesystem>
@@ -507,6 +508,36 @@ int main() {
         assert(write_and_load("ff_omit.json", "{}", parsed));
         assert(parsed.fail_on_core_loss == true && parsed.has_fail_fast_cells == false);
         assert(parsed.initial_sun == 8000 && parsed.reset_card_cds_on_start == true);
+        assert(parsed.checkpoints_dir.empty() && parsed.checkpoint_window == 5 && !parsed.PreserveSave(1));
+        RunConfig resumed;
+        assert(write_and_load("resume.json",
+            R"({"checkpoints_dir":"checkpoints","checkpoint_window":2,"resume_save_mode":true,"target_rounds":3})",
+            resumed));
+        assert(resumed.PreserveSave(1) && !resumed.PreserveSave(2) && resumed.target_rounds == 3);
+        assert(resumed.checkpoints_dir == "checkpoints" && resumed.checkpoint_window == 2);
+        const auto dir = tmp_dir / ("avz_frames_" + std::to_string(GetCurrentProcessId()));
+        assert(std::filesystem::create_directory(dir));
+        resumed.checkpoints_dir = dir.string();
+        std::deque<CheckpointEntry> window;
+        std::error_code ec;
+        auto save = [](const std::string& path) { std::ofstream(path, std::ios::binary) << "save"; };
+        assert(SaveWaveCheckpoint(resumed, window, 1, 19, save, ec) == "r1_w19.dat");
+        assert(SaveWaveCheckpoint(resumed, window, 1, 20, save, ec) == "r1_w20.dat");
+        auto empty = [](const std::string& path) { std::ofstream file(path); };
+        assert(SaveWaveCheckpoint(resumed, window, 2, 1, empty, ec).empty() && ec);
+        assert(window.size() == 2 && std::filesystem::exists(dir / "r1_w19.dat"));
+        assert(SaveWaveCheckpoint(resumed, window, 2, 2, save, ec) == "r2_w2.dat" && !ec);
+        assert(window.size() == 2 && !std::filesystem::exists(dir / "r1_w19.dat"));
+        assert(std::filesystem::file_size(dir / "r1_w20.dat") == 4);
+        assert(std::filesystem::file_size(dir / "r2_w2.dat") == 4);
+        resumed.checkpoint_window = 0;
+        assert(SaveWaveCheckpoint(resumed, window, 2, 3, save, ec).empty());
+        assert(!std::filesystem::exists(dir / "r2_w3.dat"));
+        for (const auto& entry : window)
+            std::filesystem::remove(entry.path);
+        assert(std::filesystem::remove(dir));
+        assert(!write_and_load("bad_window.json", R"({"checkpoint_window":-1})", resumed));
+        assert(!write_and_load("bad_dir.json", R"({"checkpoints_dir":"中文"})", resumed));
 
         assert(write_and_load(
             "ff_empty.json",

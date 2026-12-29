@@ -26,6 +26,12 @@ capture_avz_logger = true
 stage_save = true
 launch_if_needed = true
 
+# 滚动存档窗口跨轮保留最近 N 波。on_loss 仅在失败时归档，always 每次归档，off 或窗口为 0 时关闭。
+checkpoint_mode = "on_loss"
+checkpoint_window = 5
+# 复现文件相对本配置文件解析。首轮保留现场，后续轮恢复常规设置，总轮数仍由 rounds 指定。
+# resume_save = "../workspaces/demo/runs/20261229_120000/checkpoints/r1_w14.dat"
+
 # 超时预算（单位：秒；0 表示关闭对应超时）
 # timeout = 600
 # idle_timeout = 180
