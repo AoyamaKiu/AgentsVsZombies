@@ -11,7 +11,7 @@ import sys
 import tempfile
 import tomllib
 
-from agents_vs_zombies.parser.corpus import find_repo_root
+from agents_vs_zombies.paths import find_repo_root
 
 
 DEFAULT_LOCAL_CONFIG_REL = Path("config") / "local.toml"

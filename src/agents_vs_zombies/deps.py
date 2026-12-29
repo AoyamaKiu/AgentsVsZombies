@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 from typing import Any, Iterable
 
-from agents_vs_zombies.parser.corpus import find_repo_root
+from agents_vs_zombies.paths import find_repo_root
 
 
 EXTERNAL_DIR_REL = Path("external")

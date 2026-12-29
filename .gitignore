@@ -1,8 +1,8 @@
 # 私有开发文档（决策记录、实现草稿、会话交接、实验日志，永不入开源库）
 dev_notes/
 
-# 原始 Wiki 语料（仅本地抓取与校验用，不随开源仓库分发，由 manifest 之外的工具本地生成）
-corpus/wiki/
+# 私有参考语料目录（仅本地留存，不随开源仓库分发）
+corpus/
 
 # 外部 C++ 上游仓库（避免重分发，由 external/manifest.json 与 `avz-agent deps sync` 引导拉取）
 external/*

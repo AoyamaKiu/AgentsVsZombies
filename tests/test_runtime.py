@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from agents_vs_zombies.cli import build_parser, main
 from agents_vs_zombies.parser import parse_lineup
+from agents_vs_zombies.paths import find_repo_root
 from agents_vs_zombies.runtime import (
     BACKUP_SUFFIX,
     SCENE_SAVE_SPECS,
@@ -537,10 +538,27 @@ class TestRunnerAndCLI(unittest.TestCase):
                 proc.kill()
                 proc.wait(timeout=2)
 
+    def test_find_repo_root_and_worktree_boundary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outer = Path(tmp) / "outer"
+            nested = outer / "sub" / "deep"
+            nested.mkdir(parents=True)
+            (outer / "pyproject.toml").write_text("[project]\nname='demo'\n", encoding="utf-8")
+            self.assertEqual(find_repo_root(nested), outer.resolve())
+
+            wt = outer / "worktree"
+            wt_sub = wt / "src"
+            wt_sub.mkdir(parents=True)
+            (wt / ".git").write_text("gitdir: ../.git/worktrees/wt\n", encoding="utf-8")
+            with self.assertRaises(FileNotFoundError):
+                find_repo_root(wt_sub)
+
+            (wt / "pyproject.toml").write_text("[project]\nname='wt'\n", encoding="utf-8")
+            self.assertEqual(find_repo_root(wt_sub), wt.resolve())
+
     def test_cli_dry_run_and_existing_commands(self):
         parser = build_parser()
         for cmd in (
-            ["corpus", "stats"],
             ["deps", "status"],
             ["lineup", "decode", PE24_CODE],
             ["analyze", PE24_CODE],

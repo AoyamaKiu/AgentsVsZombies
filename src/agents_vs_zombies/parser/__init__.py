@@ -1,12 +1,4 @@
-"""Parser layer: raw wiki corpus verification/extraction and lineup codecs."""
-
-from agents_vs_zombies.parser.corpus import (
-    CorpusVerificationReport,
-    corpus_stats,
-    find_repo_root,
-    load_manifest,
-    verify_corpus,
-)
+"""Parser layer: lineup codecs and grid rendering."""
 
 from agents_vs_zombies.parser.lineup import (
     Cell,
@@ -16,17 +8,14 @@ from agents_vs_zombies.parser.lineup import (
     parse_lineup,
     render_lineup_grid,
 )
+from agents_vs_zombies.paths import find_repo_root
 
 __all__ = [
     "Cell",
     "Lineup",
     "encode_lineup_code",
     "encode_lineup_string",
+    "find_repo_root",
     "parse_lineup",
     "render_lineup_grid",
-    "CorpusVerificationReport",
-    "corpus_stats",
-    "find_repo_root",
-    "load_manifest",
-    "verify_corpus",
 ]

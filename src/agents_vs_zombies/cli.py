@@ -18,7 +18,7 @@ from agents_vs_zombies.diagnostics import (
 )
 from agents_vs_zombies.parser import encode_lineup_code, parse_lineup, render_lineup_grid
 from agents_vs_zombies.deps import VALID_PROFILES, get_dependency_status, sync_dependencies
-from agents_vs_zombies.parser.corpus import corpus_stats, find_repo_root, verify_corpus
+from agents_vs_zombies.paths import find_repo_root
 from agents_vs_zombies.runtime.workspace import init_workspace, load_workspace
 from agents_vs_zombies.runtime.config import (
     format_doctor_report,
@@ -41,56 +41,6 @@ def _ensure_utf8_stdout() -> None:
                 reconfigure(encoding="utf-8", errors="replace")
             except Exception:
                 pass
-
-
-def _cmd_corpus_verify(args: argparse.Namespace) -> int:
-    root = Path(args.root) if args.root else None
-    report = verify_corpus(root)
-
-    print(f"[CORPUS] root: {report.root}")
-    print(
-        f"[CORPUS] manifest={report.manifest_total} "
-        f"ok_expected={report.ok_expected} verified={report.verified_count}"
-    )
-
-    if report.non_ok_pages:
-        print(f"[INFO] non-ok manifest entries: {len(report.non_ok_pages)}")
-    if report.missing_files:
-        print(f"[FAIL] missing files ({len(report.missing_files)}):")
-        for item in report.missing_files:
-            print(f"  - {item}")
-    if report.size_mismatches:
-        print(f"[FAIL] size mismatches ({len(report.size_mismatches)}):")
-        for item in report.size_mismatches:
-            print(f"  - {item}")
-    if report.hash_mismatches:
-        print(f"[FAIL] sha256 mismatches ({len(report.hash_mismatches)}):")
-        for item in report.hash_mismatches:
-            print(f"  - {item}")
-    if report.untracked_files:
-        print(f"[FAIL] untracked wiki files ({len(report.untracked_files)}):")
-        for item in report.untracked_files:
-            print(f"  - {item}")
-
-    if report.is_valid:
-        print("[PASS] raw wiki corpus integrity verified.")
-        return 0
-    return 1
-
-
-def _cmd_corpus_stats(args: argparse.Namespace) -> int:
-    root = Path(args.root) if args.root else None
-    stats = corpus_stats(root)
-    size_kb = stats["total_bytes"] / 1024.0
-
-    print(f"[CORPUS] root: {stats['root']}")
-    print(
-        f"[CORPUS] pages={stats['ok_count']} "
-        f"(manifest_total={stats['manifest_total']}, size={size_kb:.1f} KiB)"
-    )
-    for category, count in stats["categories"].items():
-        print(f"  - {category}: {count}")
-    return 0
 
 
 def _cmd_deps_status(args: argparse.Namespace) -> int:
@@ -459,20 +409,6 @@ def build_parser() -> argparse.ArgumentParser:
         command.set_defaults(handler=_cmd_lineup)
     for command in (decode, analyze):
         command.add_argument("--json", action="store_true", help="Emit JSON.")
-
-    corpus_parser = subparsers.add_parser(
-        "corpus",
-        help="Verify and inspect raw wiki corpus files.",
-    )
-    corpus_sub = corpus_parser.add_subparsers(dest="corpus_command")
-
-    verify_p = corpus_sub.add_parser("verify", help="Verify SHA-256 and file parity.")
-    verify_p.add_argument("--root", default=None, help="Repository root override.")
-    verify_p.set_defaults(handler=_cmd_corpus_verify)
-
-    stats_p = corpus_sub.add_parser("stats", help="Show raw wiki corpus counts by category.")
-    stats_p.add_argument("--root", default=None, help="Repository root override.")
-    stats_p.set_defaults(handler=_cmd_corpus_stats)
 
     deps_parser = subparsers.add_parser(
         "deps",
