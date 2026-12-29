@@ -5,7 +5,7 @@
 > [!NOTE]
 > 溯源基准包含两部分：原始 Wiki 文本（多基于 `1.0.0.1051` 社区实测）取自 PVZ 中文 Wiki；反编译 C++ 源码（对应 `0.9.9.1029`）位于 `external/PlantsVsZombies-decompilation/`。二者存在差异处均已在对应章节及文末「差异核对总表」中并列标注。
 
-## 1. 基础约定与术语
+## 1 基础约定与术语
 
 - **时间单位**：核心逻辑帧单位为 `cs`（厘秒，即 `0.01 秒`），`1 秒 = 100 cs`（《刷新导论》）。
 - **波次编号**：玩家口径为 `w1` 至 `w20`（1-based）；源码 `mZombiesInWave` 与 `theWaveIndex` 为 `0` 至 `19`（0-based）。`mCurrentWave` 在 `w1` 刷出前为 `0`，每执行一次 `SpawnZombieWave()` 后自增 `1`（刷出 `w1`..`w20` 后取值为 `1..20`），故判定当前刚刷出波次时索引为 `mCurrentWave - 1`（`external/PlantsVsZombies-decompilation/Lawn/Board.cpp:L5079`）。
@@ -14,7 +14,7 @@
 
 ---
 
-## 2. 六大无尽场地几何与环境规则
+## 2 六大无尽场地几何与环境规则
 
 ### 2.1 场地矩阵与行类型
 
@@ -41,7 +41,7 @@
 - `HIGH_GROUND_HEIGHT = 30`（正式版已废弃高地行，但 `GridToPixelY` 仍保留减法分支）
 - 格宽固定 `80 px`；泳池与屋顶行高 `85 px`，前院（`DE`/`NE`）行高 `100 px`（`external/PlantsVsZombies-decompilation/Lawn/Board.cpp:L9029-L9151`）。
 
-#### 横坐标换算
+#### 2.2.1 横坐标换算
 
 - **像素转列** `PixelToGridX(x, y)`（`Board.cpp:L9013-L9030`）：
   - 若 `x < 40`，返回 `-1`；否则返回 `clamp((x - 40) / 80, 0, 8)`（整数向下取整）。
@@ -49,7 +49,7 @@
 - **列转像素** `GridToPixelX(col, row)`（`Board.cpp:L9081-L9096`）：
   - `pixel_x = col * 80 + 40`（`0` 列起点为 `40 px`，`8` 列起点为 `680 px`，右侧底线为 `760 px`）。
 
-#### 纵坐标换算
+#### 2.2.2 纵坐标换算
 
 - **像素转行** `PixelToGridY(x, y)`（`Board.cpp:L9039-L9071`）：
   - 先计算 `aGridX = PixelToGridX(x, y)`；若 `aGridX == -1` 或 `y < 80`，返回 `-1`。
@@ -88,7 +88,7 @@
 
 ### 2.4 自然阳光、墓碑与迷雾规则
 
-#### 自然阳光（`UpdateSunSpawning`）
+#### 2.4.1 自然阳光（`UpdateSunSpawning`）
 
 - 夜间场地（`NE`/`FE`/`ME`）不掉落自然阳光（`Board.cpp:L5313`）。
 - 初始倒计时：`RandRangeInt(425, 700)`（`Board.cpp:L1419`）。
@@ -96,7 +96,7 @@
   $$\text{mSunCountDown} = \min(950,\ 425 + \text{mNumSunsFallen} \times 10) + \text{Rand}(275)$$
 - 落点横坐标范围：`[100, 649]`，初始纵坐标 `60`（`Board.cpp:L5343`）。
 
-#### 黑夜墓碑（`NE`）
+#### 2.4.2 黑夜墓碑（`NE`）
 
 - **开局排布**：仅 `BACKGROUND_2_NIGHT` 在 `StageHasGraveStones()` 为真时生成；非冒险模式（含 `NE`）按列固定数量 `[1, 1, 2, 2, 3]`，分布于源码列 `4..8`（即 `5..9` 列），共 `9` 座（`Board.cpp:L1119-L1126`；《墓碑》）。
 - **每轮追加**：`mCurrentWave == mNumWaves - 1`（即 `w20` 刷新时），若 `GetGraveStonesCount() < 12`，调用 `GraveDangerSpawnRandomGrave()` 在 `4..8` 列（`5..9` 列）生成 `1` 座新墓碑（`external/PlantsVsZombies-decompilation/Lawn/Challenge.cpp:L3017-L3025`）。
@@ -104,7 +104,7 @@
 - **合法位置限制**：`CanAddGraveStoneAt` 拒绝水池、裸地以及已有墓碑、弹坑或梯子的格子（`Board.cpp:L419-L437`）。墓碑生成时会销毁本格所有植物（`Challenge.cpp:L2941-L2948`）。
 - **黑夜禁冰车原因**：`StageHasGraveStones()` 为真时禁止选出冰车，避免冰道覆盖墓碑后无法种植墓碑吞噬者（`Challenge.cpp:L2523`；《墓碑》）。
 
-#### 浓雾机制（`FE`）
+#### 2.4.3 浓雾机制（`FE`）
 
 - **覆盖范围**：生存模式 `LeftFogColumn()` 返回 `5`（源码 `0`-based 第 `5` 列，即玩家第 `6` 列起向右覆盖，最左列浓度上限 `200` 较淡，其余为 `255`），对应 Wiki 标注 `4.5` 列（`Board.cpp:L8921-L8929`、`L7498-L7505`；《迷雾》）。
 - **最大偏移量**：`aMaxFogOffset = 1065.0f - LeftFogColumn() * 80.0f`；在 `FE` 下为 `665.0f`（`Board.cpp:L5782`）。
@@ -118,7 +118,7 @@
 
 ---
 
-## 3. 生存无尽出怪规则
+## 3 生存无尽出怪规则
 
 ### 3.1 出生点横坐标
 
@@ -140,7 +140,7 @@
 
 选卡时生成的准许标志存放在 `Board.mZombieAllowed[100]`（偏移 `+0x54D4`，实际有效索引 `0..32`）（`Board.h:L142`；《出怪机制》）。
 
-#### 随机种子
+#### 3.2.1 随机种子
 
 `GetLevelRandSeed()` 采用 `MT19937`（`Board.cpp:L798-L809`；《出怪机制》）：
 
@@ -151,7 +151,7 @@ seed = mApp->mPlayerInfo->mId       // [[[6a9ec0]+82c]+20] 用户 ID
      + mApp->mGameMode              // [[6a9ec0]+7f8] 游戏模式
 ```
 
-#### 第 0 轮与后续轮筛选规则
+#### 3.2.2 第 0 轮与后续轮筛选规则
 
 - **第 `0` 轮（`mSurvivalStage == 0`）**：生存无尽固定准许普僵、路障、铁桶（`Challenge.cpp:L2559-L2563`）。
 - **第 `1` 轮及以后（`InitZombieWavesSurvival`，`Challenge.cpp:L2503-L2534`）**：
@@ -174,7 +174,7 @@ seed = mApp->mPlayerInfo->mId       // [[[6a9ec0]+82c]+20] 用户 ID
 > 3. **冰车/白眼轮数限制**：Wiki 称 `轮数 < 2` 禁止冰车/白眼（《出怪机制》），反编译 `0.9.9.1029` 中无此判断，仅限制红眼（`< 10f`）（`Challenge.cpp:L2525`）。
 > 4. **占位怪与 9/10/11 怪**：Wiki 称步骤 6 将摇旗、僵博强制设为 `false` 从而出现 `9/10/11` 怪（《出怪机制》；《刷新导论》），且反编译 `0.9.9.1029` 的 `IsZombieTypeSpawnedOnly()`（`Board.cpp:L9925-L9928`）**并未包含** `ZOMBIE_FLAG` 与 `ZOMBIE_BOSS`，因此 `0.9.9.1029` 中摇旗与僵博确实可消耗 `aCapacity` 成为占位怪（而 `1.0.0.1051` 是否同理需以目标版本内存为准）。
 
-#### 理论出怪概率公式
+#### 3.2.3 理论出怪概率公式
 
 设步骤 4 可选怪总数（不含普僵及步骤 2 已选怪）为 `a`，剩余抽取数 `b = min(mSurvivalStage + 1, 9)`。在 `mSurvivalStage >= 5` 时，六大场地 `a` 值为：`DE=18`、`NE=17`、`PE=20`、`FE=20`、`RE=16`、`ME=16`；`mSurvivalStage >= 8` 时 `b = 9`（《出怪机制》；《刷新导论》）：
 
@@ -285,7 +285,7 @@ seed = mApp->mPlayerInfo->mId       // [[[6a9ec0]+82c]+20] 用户 ID
 
 ---
 
-## 4. 波次刷新机制
+## 4 波次刷新机制
 
 ### 4.1 核心倒计时与状态机
 
@@ -360,7 +360,7 @@ if (aZombie->mFromWave == theWaveIndex && !aZombie->mMindControlled &&
 
 ---
 
-## 5. 核心内存状态字段（面向遥测与调试）
+## 5 核心内存状态字段（面向遥测与调试）
 
 以下仅摘录刷新、波次时钟与实体状态监测必需的高价值偏移，均已对照 `Board.h:L105-L194` 与 《内存基址》 核验（基址 `[0x6A9EC0]`）。
 
@@ -411,7 +411,7 @@ if (aZombie->mFromWave == theWaveIndex && !aZombie->mMindControlled &&
 
 ---
 
-## 6. 栈位理论与同格分层
+## 6 栈位理论与同格分层
 
 ### 6.1 底层实现（DataArray 槽位与序列号）
 
@@ -450,7 +450,7 @@ if (aZombie->mFromWave == theWaveIndex && !aZombie->mMindControlled &&
 
 ---
 
-## 7. 零度大表说明与已核验时序锚点
+## 7 零度大表说明与已核验时序锚点
 
 > [!IMPORTANT]
 > 原始 Wiki 文件 《零度大表》 仅嵌入两张外部图片（`零度大表第三版.jpg` 与 `不知道什么版本的大黄表.png`），不包含任何纯文本数值表。为严格遵守「不编造、全溯源」纪律，本节仅汇总在已读 Wiki 文本与反编译 C++ 源码中直接验证的关键时序锚点（单位 `cs`）。
@@ -479,7 +479,7 @@ if (aZombie->mFromWave == theWaveIndex && !aZombie->mMindControlled &&
 
 ---
 
-## 8. 差异核对总表（Wiki vs 反编译 `0.9.9.1029`）
+## 8 差异核对总表（Wiki vs 反编译 `0.9.9.1029`）
 
 | 主题 | Wiki 描述 | 反编译源码（`0.9.9.1029`） | 对算法/工程的影响 |
 | :--- | :--- | :--- | :--- |

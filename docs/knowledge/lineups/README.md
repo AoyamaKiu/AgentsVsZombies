@@ -10,20 +10,20 @@
 
 ## 分册总览
 
-| 编号 | 文件 | 涵盖阵型（`23/23`） | 行数 | 对照脚本 | 核心主题 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `01` | [01-beginner-basics.md](./01-beginner-basics.md) | `#1 [PE] 经典四炮`、`#6 [PE] 经典十炮`、`#7 [PE] 经典十二炮` | `227` | `PEJingDian4.cpp`、`PEJingDian10_Gai.cpp`、`PEJingDian12.cpp`、`PE.经典12炮.cpp` | `D4`/`D4n` 双轨分流、`P5` 冰消珊瑚与 `·改` 区分、`P6` 最简循环与双作者对照 |
-| `02` | [02-high-cob-algorithms.md](./02-high-cob-algorithms.md) | `#10 [PE] 经典十八炮`、`#12 [PE] 二十四炮` | `181` | `PEJingDian18.cpp`、`pe_24_cob.cpp`、`PE24.cpp` | 常规/拦截超多炮、`BP/P` 与 `P6-2I`、空炸拦截、热过渡、`ICE2` 与双作者对照 |
-| `03` | [03-doom-substitution-ne10.md](./03-doom-substitution-ne10.md) | `#17 [NE] 核代十炮` | `158` | `NEHeDai10_Gai.cpp` | 夜间免豆核代 `P6-N`、弹坑轮换、零阳光经济与 `w20` 墓碑补瓜 |
-| `04` | [04-pe-remaining.md](./04-pe-remaining.md) | `#2 [PE] 全金属四炮`、`#3 [PE] 神之六炮`、`#4 [PE] 经典八炮`、`#5 [PE] C2八炮`、`#8 [PE] 半场十二炮`、`#9 [PE] 双冰十六炮`、`#11 [PE] 无冰瓜二十炮`、`#13 [PE] 最后之作` | `481` | `PEQuanJinShu4.cpp`、`PEShenZhi6_Gai.cpp`、`PEJingDian8.cpp`、`PEC28.cpp`、`pe_half_12_cob.cpp`、`PEBanChang12.cpp`、`PEShuangBing16_Gai.cpp`、`PEWuBingGua20.cpp`、`pe_last_order.cpp` | 悬空菇、`·改` 构型重构、四路垫舞王、无冰瓜 `207cs` 分支、无冰分离、守 `7` 列与相位对齐 |
-| `05` | [05-de-ne-land.md](./05-de-ne-land.md) | `#14 [DE] 双冰六炮`、`#15 [DE] 前置八炮`、`#16 [NE] 压碑五炮`、`#18 [NE] 舞夜惊魂` | `288` | `DEShuangBing6.cpp`、`de_forward_8_cob.cpp`、`DEQianZhi8.cpp`、`NEYaBei5.cpp`、`NEWuYeJingHun12.cpp` | 五行陆地 `ch5`/`ch5u` 热过渡、跨波单冰、白花盆压碑与满碑出怪消碑炮 |
-| `06` | [06-fe-re-me-special.md](./06-fe-re-me-special.md) | `#19 [FE] 神之四炮`、`#20 [FE] 弦十四炮`、`#21 [FE] 二十四炮`、`#22 [RE] 椭盘十四炮`、`#23 [ME] 神之六炮`（附 `ME. 核聚变六炮`） | `295` | `FEShenZhi4.cpp`、`FEXian14.cpp`、`FE24.cpp`、`re_ellipse_14_cob.cpp`、`RETuoPan14.cpp`、`MEHeJuBian6.cpp` | 夜池浓雾除雾、免豆冰槽、屋顶斜坡 `RoofFire`、花盆垫材、`ME` 脚本归属核验 |
+| 编号 | 文件 | 涵盖阵型（`23/23`） | 对照脚本 | 核心主题 |
+| :--- | :--- | :--- | :--- | :--- |
+| `01` | [01-beginner-basics.md](./01-beginner-basics.md) | `#1 [PE] 经典四炮`、`#6 [PE] 经典十炮`、`#7 [PE] 经典十二炮` | `PEJingDian4.cpp`、`PEJingDian10_Gai.cpp`、`PEJingDian12.cpp`、`PE.经典12炮.cpp` | `D4`/`D4n` 双轨分流、`P5` 冰消珊瑚与 `·改` 区分、`P6` 最简循环与双作者对照 |
+| `02` | [02-high-cob-algorithms.md](./02-high-cob-algorithms.md) | `#10 [PE] 经典十八炮`、`#12 [PE] 二十四炮` | `PEJingDian18.cpp`、`pe_24_cob.cpp`、`PE24.cpp` | 常规/拦截超多炮、`BP/P` 与 `P6-2I`、空炸拦截、热过渡、`ICE2` 与双作者对照 |
+| `03` | [03-doom-substitution-ne10.md](./03-doom-substitution-ne10.md) | `#17 [NE] 核代十炮` | `NEHeDai10_Gai.cpp` | 夜间免豆核代 `P6-N`、弹坑轮换、零阳光经济与 `w20` 墓碑补瓜 |
+| `04` | [04-pe-remaining.md](./04-pe-remaining.md) | `#2 [PE] 全金属四炮`、`#3 [PE] 神之六炮`、`#4 [PE] 经典八炮`、`#5 [PE] C2八炮`、`#8 [PE] 半场十二炮`、`#9 [PE] 双冰十六炮`、`#11 [PE] 无冰瓜二十炮`、`#13 [PE] 最后之作` | `PEQuanJinShu4.cpp`、`PEShenZhi6_Gai.cpp`、`PEJingDian8.cpp`、`PEC28.cpp`、`pe_half_12_cob.cpp`、`PEBanChang12.cpp`、`PEShuangBing16_Gai.cpp`、`PEWuBingGua20.cpp`、`pe_last_order.cpp` | 悬空菇、`·改` 构型重构、四路垫舞王、无冰瓜 `207cs` 分支、无冰分离、守 `7` 列与相位对齐 |
+| `05` | [05-de-ne-land.md](./05-de-ne-land.md) | `#14 [DE] 双冰六炮`、`#15 [DE] 前置八炮`、`#16 [NE] 压碑五炮`、`#18 [NE] 舞夜惊魂` | `DEShuangBing6.cpp`、`de_forward_8_cob.cpp`、`DEQianZhi8.cpp`、`NEYaBei5.cpp`、`NEWuYeJingHun12.cpp` | 五行陆地 `ch5`/`ch5u` 热过渡、跨波单冰、白花盆压碑与满碑出怪消碑炮 |
+| `06` | [06-fe-re-me-special.md](./06-fe-re-me-special.md) | `#19 [FE] 神之四炮`、`#20 [FE] 弦十四炮`、`#21 [FE] 二十四炮`、`#22 [RE] 椭盘十四炮`、`#23 [ME] 神之六炮`（附 `ME. 核聚变六炮`） | `FEShenZhi4.cpp`、`FEXian14.cpp`、`FE24.cpp`、`re_ellipse_14_cob.cpp`、`RETuoPan14.cpp`、`MEHeJuBian6.cpp` | 夜池浓雾除雾、免豆冰槽、屋顶斜坡 `RoofFire`、花盆垫材、`ME` 脚本归属核验 |
 
-合计 6 份分册 `1,630` 行；全部 23 套官方阵型码均取自 `PvZ_Toolkit_v1.20.3/lineup.yml` 并经 `avz-agent lineup analyze` 复核。
+全部 23 套官方阵型码均取自 `PvZ_Toolkit_v1.20.3/lineup.yml` 并经 `avz-agent lineup analyze` 复核。
 
 ## 全部 23 阵核心指标矩阵
 
-表中「真实可偷盲区」按 `Zombie.cpp:L1040-L1048,L1172-L1177` 排除玉米炮免疫格与受掩护产阳格。`04`–`06` 报告期新版 `avz-agent lineup analyze` 已内置这两项判定。
+表中「真实可偷盲区」按 `Zombie.cpp:L1040-L1048,L1172-L1177` 排除玉米炮免疫格与受掩护产阳格。当前新版 `avz-agent lineup analyze` 已内置这两项判定。
 
 | 序号 | 阵型（场地） | 分册 | 炮数 | 核心节奏与单轮周期（`cs`） | 最低 `IO` | 真实可偷盲区 | 关键机制 / 备注 |
 | :---: | :--- | :---: | :---: | :--- | :---: | :---: | :--- |
@@ -68,18 +68,13 @@
 
 仓库 `scripts/` 目录仅保留 2 份用于测试与演示的纯净 `AvZ2` C++20 策略脚本，全部采用 1 起 `(row, col)` 坐标：
 
-| 脚本路径 | 对应官方阵型 | 行数 | 来源定位与主要特性 |
-| :--- | :--- | :---: | :--- |
-| [pe24_pure.cpp](../../../scripts/pe24_pure.cpp) | `#12 [PE] 二十四炮` | `431` | **改编自社区 `AvZScript` 的 PE 二十四炮范例**，用于验证多轮自动跑局、脚手架闭环、`P6-2I`（`PPDD\|PPI\|PPSSDD`）队列调度与动态收尾 |
-| [pe10_classic_pure.cpp](../../../scripts/pe10_classic_pure.cpp) | `#6 [PE] 经典十炮` | `424` | **由本项目智能体产出的高保守自动化演示解法**（不保证与社区主流键控打法一致）；采用 `P5-750` 循环、`w20` 冰消珊瑚、临时高坚果与残血炮冷却期原地补种 |
+| 脚本路径 | 对应官方阵型 | 来源定位与主要特性 |
+| :--- | :--- | :--- |
+| [pe24_pure.cpp](../../../scripts/pe24_pure.cpp) | `#12 [PE] 二十四炮` | **改编自社区 `AvZScript` 的 PE 二十四炮范例**，用于验证多轮自动跑局、脚手架闭环、`P6-2I`（`PPDD\|PPI\|PPSSDD`）队列调度与动态收尾 |
+| [pe10_classic_pure.cpp](../../../scripts/pe10_classic_pure.cpp) | `#6 [PE] 经典十炮` | **由本项目智能体产出的高保守自动化演示解法**（不保证与社区主流键控打法一致）；采用 `P5-750` 循环、`w20` 冰消珊瑚、临时高坚果与残血炮冷却期原地补种 |
 
 相关工程模式与常见陷阱已汇总至 [05-tactics-to-avz2-cookbook.md](../05-tactics-to-avz2-cookbook.md)，涵盖 `std::vector<int>` 精准铲除重载、`ARemovePlant` 默认优先级、矿工收尾过滤及倍速稳定性建议。
 
-## 静态分析器状态与后续建议
+## 静态分析器口径说明
 
-- **已修复项（`01`–`03` 期发现，`04`–`06` 期复核已内置）**：`avz-agent lineup analyze` 现已正确识别「玉米炮免疫蹦极」（`Zombie.cpp:L1045-L1048,L1172-L1177`）与「产阳植物受非产阳格掩护避偷」（`Zombie.cpp:L1040-L1043`），`04`–`06` 直接采用新版可偷盲区计数；`NE` 场地已接入 `w20` 墓碑侵入审计（`Challenge.cpp:L2968-L2971,L3020`）。
-- **待补充项**：
-  1. **脚本-阵型码炮位一致性门禁**：在编译/校验入口强制断言 `script_cobs == lineup.cobs` 及关键槽位匹配，拦截 `#3/#6/#9/#23` 类错配。
-  2. **满 `12` 碑出怪提示**：`NE` 达到 `12` 座墓碑上限不生新碑，但 `w20 200 cs` 仍从既有墓碑出怪，建议在报告中显式提醒。
-  3. **节奏覆盖层与冰杀细节**：将 `IO = 0` 自由炮与指定炮节奏联合校验；对依赖冰瓜/冰豆凑数的蹦极格追加二次冰冻风险提示（`AUD-15`）；为屋顶/半场阵区分「永久无伞」与「具备 `I3`/辣椒/临时伞应对条件」。
-  4. **`NE` 禁出怪标注**：确认「单怪自然输出」表将 `NE` 场地禁出的冰车统一标为 `N/A（场地禁出）`（`05` 已验证显示「禁出」）。
+当前 `avz-agent lineup analyze` 已内置玉米炮免疫蹦极、产阳植物受非产阳格掩护以及 `NE` 场地 `w20` 墓碑侵入审计；接入自动化校验或复刻脚本前，请核验 `script_cobs == lineup.cobs` 及关键功能格匹配。

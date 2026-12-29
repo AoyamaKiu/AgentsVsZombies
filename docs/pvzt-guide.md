@@ -1,6 +1,6 @@
 # `.pvzt` 紧凑轨道编写指南
 
-本文档面向策略作者与 LLM 智能体，提供 `.pvzt` 效果轴计划的速查语法、常见节奏模板、易错项对照与 CLI 闭环命令。规则与物理判定口径详见 [docs/check-plan.md](check-plan.md)。
+本文档面向策略作者与 LLM 智能体，提供 `.pvzt` 效果轴计划的速查语法、常见节奏模板、易错项对照与 CLI 闭环命令。离线推演规则与物理判定口径详见 [docs/check-plan.md](check-plan.md)；轨道理论记法与 `.pvzt` 词法、中英术语及 `AvZ2` 符号的四向对照见 [docs/knowledge/00-glossary.md](knowledge/00-glossary.md)。
 
 ## 核心约定
 

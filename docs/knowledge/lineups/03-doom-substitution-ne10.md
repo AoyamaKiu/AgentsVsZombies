@@ -1,11 +1,11 @@
 # NE 核代十炮阵型与机制解析
 
-本文通过三角核验剖析经典阵型「NE. 核代十炮」（官方阵型码：`LI43bJyUdO0CJnlXxNJWuHZ/cQNGANd2VlSwyFtrVQ==`）：交叉对照 `agent-pvz` 静态分析结果、原始 Wiki 词条与 `AvZScript` 演示脚本，完整拆解夜间核代机制、弹坑轮换约束、`w1`/`w9`/`w10`/`w19`/`w20` 特化流程与分析器改进方向。
+本文通过三角核验剖析经典阵型「NE. 核代十炮」（官方阵型码：`LI43bJyUdO0CJnlXxNJWuHZ/cQNGANd2VlSwyFtrVQ==`）：交叉对照 `avz-agent` 静态分析结果、原始 Wiki 词条与 `AvZScript` 演示脚本，完整拆解夜间核代机制、弹坑轮换约束、`w1`/`w9`/`w10`/`w19`/`w20` 特化流程与分析器改进方向。
 
 > [!NOTE]
 > 溯源声明：`AvZScript` 未附开源许可，本文不粘贴大段脚本源码，仅以结构化表格、时序公式与原创文字总结逻辑，并标注 AvZScript 社区参考脚本集中 `NEHeDai10_Gai.cpp:Lxxx` 行号。
 
-## 1. 阵型概览与布局核验
+## 1 阵型概览与布局核验
 
 ### 1.1 基本档案
 
@@ -16,7 +16,7 @@
 
 ### 1.2 官方阵型码解码结果
 
-执行 `python -m agent_pvz lineup decode "LI43bJyUdO0CJnlXxNJWuHZ/cQNGANd2VlSwyFtrVQ=="` 得到 `NE 5x9` 布局（`rake=0`）：
+执行 `avz-agent lineup decode "LI43bJyUdO0CJnlXxNJWuHZ/cQNGANd2VlSwyFtrVQ=="` 得到 `NE 5x9` 布局（`rake=0`）：
 
 | 路 | `1` 列 | `2` 列 | `3` 列 | `4` 列 | `5` 列 | `6` 列 | `7` 列 | `8` 列 | `9` 列 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -38,11 +38,11 @@
 
 ---
 
-## 2. 静态体检与盲区分析
+## 2 静态体检与盲区分析
 
 ### 2.1 分析器实测输出
 
-执行 `python -m agent_pvz analyze "LI43bJyUdO0CJnlXxNJWuHZ/cQNGANd2VlSwyFtrVQ=="` 所得精确指标如下：
+执行 `avz-agent lineup analyze "LI43bJyUdO0CJnlXxNJWuHZ/cQNGANd2VlSwyFtrVQ=="` 所得精确指标如下：
 
 | 检查维度 | 实测结论 | 细节数据 |
 | :--- | :--- | :--- |
@@ -66,15 +66,15 @@
 
 ### 2.3 分析器现状问题与改进建议
 
-在 `NE` 场景运行 `agent-pvz analyze` 时暴露出三处可改进点：
+在 `NE` 场景运行 `avz-agent lineup analyze` 时暴露出三处可改进点：
 
 1. **无效怪种输出**：`NE` 因墓碑冲突禁出冰车（`external/PlantsVsZombies-decompilation/Lawn/Challenge.cpp:L2523`），但「单怪自然输出」表仍逐行打印 `冰车 余 1350`，易误导下游大模型将其视为真实威胁。建议按场景禁出表将该列标注为 `N/A（场地禁出）`。
-2. **墓碑侵入缺失**：分析器未输出 `NE` 专属的 `w20` 墓碑侵入风险审计（`docs/knowledge/04-endless-tactics-and-defense.md:L425` 中的 `AUD-19`）。建议检查 `5..9` 列空地数并计算顶掉已有植物的概率（反编译源码为空地权重 `100000` vs 植物格权重 `1`，`Challenge.cpp:L2968-L2971`）。
+2. **墓碑侵入缺失（现已内置于静态分析器）**：当时分析器未输出 `NE` 专属的 `w20` 墓碑侵入风险审计（`docs/knowledge/04-endless-tactics-and-defense.md:L425` 中的 `AUD-19`）。建议检查 `5..9` 列空地数并计算顶掉已有植物的概率（反编译源码为空地权重 `100000` vs 植物格权重 `1`，`Challenge.cpp:L2968-L2971`）。
 3. **无输出提示粒度**：当 `IO = 0` 时「红眼灰冰组合」将垫数统一输出为 `-`，未区分「无自然输出所以须纯靠灰烬+垫材拖到下轮炮冷却」的节奏型自由炮（如 `NE` 核代十炮与超多炮）。建议同时标注可容纳的核代落点列（如 `7..9` 列空位数量）及是否依赖无咖啡豆夜间核代。
 
 ---
 
-## 3. 核代机制与周期闭合
+## 3 核代机制与周期闭合
 
 ### 3.1 毁灭菇替代双炮原理
 
@@ -114,7 +114,7 @@
 
 ---
 
-## 4. 关键波次特化与收尾流程
+## 4 关键波次特化与收尾流程
 
 以下时序全部依据 `NEHeDai10_Gai.cpp` 整理，时间均以对应波次刷新时刻为 `0 cs`（负值表示提前预判）。
 

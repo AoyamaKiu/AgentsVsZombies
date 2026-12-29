@@ -57,10 +57,13 @@
 
 | 文档路径 | 内容范围 |
 | :--- | :--- |
-| [docs/design-and-algorithms.md](docs/design-and-algorithms.md) | 静态体检、棋盘推演与血量块诊断的核心模型与算法 |
+| [docs/design-and-algorithms.md](docs/design-and-algorithms.md) | 静态体检、棋盘推演与血量块诊断的核心模型与算法总览 |
+| [docs/algorithms/ir-and-envelope.md](docs/algorithms/ir-and-envelope.md) | 计划中间表示（IR）、闭式解析包络公式、近似假设与盲区清单 |
+| [docs/algorithms/hp-chunk-diagnostics.md](docs/algorithms/hp-chunk-diagnostics.md) | 血量块聚类与折叠算法、经验诊断阈值及已知盲区清单 |
 | [docs/architecture.md](docs/architecture.md) | 六层 Python 包架构、目录职责与接口边界 |
 | [docs/pvzt-guide.md](docs/pvzt-guide.md) | `.pvzt` 紧凑轨道编写指南、常用节奏模板与易错项速查 |
-| [docs/check-plan.md](docs/check-plan.md) | `check-plan` 推演口径、推演态血量块、`plan convert` 与 `gen-script` 规范 |
+| [docs/check-plan.md](docs/check-plan.md) | `check-plan` 离线计划推演、格式转换与原生骨架代码生成规范 |
+| [docs/knowledge/00-glossary.md](docs/knowledge/00-glossary.md) | 中英术语、`.pvzt`/IR 词法与 `AvZ2` 符号四向对照词典 |
 | [docs/knowledge/README.md](docs/knowledge/README.md) | 生存无尽知识手册总索引与经典阵型剖析入口 |
 | [workspaces/README.md](workspaces/README.md) | 策略工作区目录结构、采样规则与复盘流程 |
 | [cpp/README.md](cpp/README.md) | 增量测试脚手架、注入器与底层内存接口说明 |

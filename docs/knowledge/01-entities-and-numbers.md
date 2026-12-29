@@ -4,9 +4,9 @@
 
 ---
 
-## 时空基准与帧内顺序
+## 1 时空基准与帧内顺序
 
-### 时间单位与帧内结算顺序
+### 1.1 时间单位与帧内结算顺序
 
 游戏逻辑以「厘秒」（`cs`，即 `1/100` 秒，`1` 逻辑帧）为最小时间单位（《精确数据》）。同一 `cs` 内对象更新严格按固定顺序执行（`external/PlantsVsZombies-decompilation/Lawn/Board.cpp:L5084-L5102`、《精确数据》）：
 
@@ -19,7 +19,7 @@
 
 子弹发出当帧即参与 `Projectile::Update()`：先移动再按初始位置（移动前矩形）判定命中，或按当前行与上一厘秒横向范围理解（《精确数据》）。
 
-### 坐标系与场景边界
+### 1.2 坐标系与场景边界
 
 坐标单位为像素（`px`），向右与向下为正方向；原点位于 `1-1` 格左上角，对应画面偏移 `LAWN_XMIN = 40`、`LAWN_YMIN = 80`（`external/PlantsVsZombies-decompilation/GameConstants.h:L15-L16`、《精确数据》）。战场可见区左端相对草坪原点为 `x = -40`，上端为 `y = -80`（《精确数据》）。
 
@@ -42,7 +42,7 @@
 | 进家判定 | 其余僵尸 | `mX <= -100` | `GameConstants.h:L12`、《精确数据》 |
 | 无头越界即死 | 断头僵尸 | `mX <= aEdgeX + 70`（`TakeDamage(1800, 9U)`） | `Zombie.cpp:L4463-L4466` |
 
-### 植僵基准坐标
+### 1.3 植僵基准坐标
 
 僵尸基础纵坐标为 `GetPosYBasedOnRow(mPosX + 40, row) - 30`（`external/PlantsVsZombies-decompilation/Lawn/Zombie.cpp:L7951-L7976`）；气球再减 `30`，跳跳再减 `16`（《精确数据》）：
 
@@ -75,9 +75,9 @@
 
 ---
 
-## 无尽关键植物参数
+## 2 无尽关键植物参数
 
-### 基础属性与冷却参数
+### 2.1 基础属性与冷却参数
 
 下表汇总生存无尽常用植物的基础定义（`external/PlantsVsZombies-decompilation/Lawn/Plant.cpp:L24-L78,L115,L266-L445`）。默认生命值 `mPlantHealth = 300`（`Plant.cpp:L115`）。`mLaunchRate` 为 `0` 表示非周期发射类植物。
 
@@ -123,7 +123,7 @@
 > [!TIP]
 > `GetDamageRangeFlags` 为按位掩码（`external/PlantsVsZombies-decompilation/ConstEnums.h:L201-L211`）：bit0=`GROUND(1)`、bit1=`FLYING(2)`、bit2=`SUBMERGED(4)`、bit3=`DOG(8)`、bit4=`OFF_GROUND(16)`、bit5=`DYING(32)`、bit6=`UNDERGROUND(64)`、bit7=`ONLY_MINDCONTROLLED(128)`。据此 `127 = 1+2+4+8+16+32+64`，覆盖除仅限魅惑外全部目标类型。
 
-### 玉米加农炮全生命周期
+### 2.2 玉米加农炮全生命周期
 
 玉米加农炮（`SEED_COBCANNON`）状态机由 `Plant::PlantInitialize`、`UpdateCobCannon`、`CobCannonFire`、`UpdateShooting`、`Fire` 与 `Projectile::UpdateLobMotion` 共同驱动（`Plant.cpp:L420-L427,L1678-L1716,L3434-L3442,L4505-L4520,L4803-L4812`、`Projectile.cpp:L497-L618`）。
 
@@ -147,14 +147,14 @@
 - 爆炸半径：`115 px`（圆形判定）。
 - 炸飞梯子条件（针对 `1` 起始 `r` 行 `c` 列梯子南瓜）：`r - 1 <= 准星行 <= r + 1`，且 `80 * c - 113 <= 准星 x <= 80 * c + 126`（对应 `Board.cpp:L9740-L9751` 中 `GridInRange(..., 1, 1)`）。
 
-### 灰烬植物与类灰烬判定
+### 2.3 灰烬植物与类灰烬判定
 
 按无尽公理体系划分（《灰烬植物》），灰烬类植物分为两档：
 
 - **狭义灰烬植物**（樱桃炸弹、毁灭菇、火爆辣椒、玉米加农炮）：`GetDamageRangeFlags = 127`；调用 `ApplyBurn()`（`Board.cpp:L9729-L9732`、`Zombie.cpp:L8633-L8641`），无视一类与二类饰品秒杀本体血量 `< 1800` 的一切僵尸；对本体血量 `>= 1800` 的僵尸（如巨人、僵王）造成 `1800` 点 `flags = 18U` 伤害。
 - **类灰烬植物**（土豆地雷、窝瓜）：调用 `TakeDamage(1800, 18U)`（`Board.cpp:L9735`、`Plant.cpp:L1416`）。仅普通索敌（土豆地雷 `flags = 77` 不打空中/腾空，窝瓜 `flags = 13` 不打空中/地下）；且**无法无视一类饰品**（如高坚果僵尸的 `2200` 血坚果头会吸收 `1800` 伤害而不秒杀）。
 
-### 特殊植物时序与机制
+### 2.4 特殊植物时序与机制
 
 以下关键耗时与机制同时核对 《精确数据》 与 `Plant.cpp`：
 
@@ -185,7 +185,7 @@
 > [!WARNING]
 > 梯子南瓜保养规则（《梯子南瓜》）：以下操作会导致格内梯子消失：修补南瓜或内部植物（坚果包扎术）、种植紫卡、模仿者变身、磁力菇吸走、狭义灰烬烧炸。咖啡豆唤醒蘑菇**不会**破坏梯子。
 
-### 植物攻击间隔与命中延迟
+### 2.5 植物攻击间隔与命中延迟
 
 射击/投掷植物内部计时器 `mLaunchCounter` 初始化在 `[0, mLaunchRate]`，归零时重置为 `mLaunchRate - Rand(15)`（即 `[mLaunchRate - 14, mLaunchRate]`），并在触发后设置 `mShootingCounter`（`Plant.cpp:L172,L935-L938,L725-L785`、《精确数据》）。
 
@@ -217,9 +217,9 @@
 
 ---
 
-## 无尽关键僵尸参数
+## 3 无尽关键僵尸参数
 
-### 血量结构与临界衰减
+### 3.1 血量结构与临界衰减
 
 除僵王、雪人、冰车、投篮、巨人与红眼外，其余可断肢僵尸均在 `mBodyHealth < 2 * mBodyMaxHealth / 3` 时断臂，在 `mBodyHealth < mBodyMaxHealth / 3` 时掉头进入濒死（`Zombie.cpp:L3380-L3392,L3785-L3808`）。冰车与投篮在 `mBodyHealth < 200` 时进入濒死衰减（`Zombie.cpp:L4558-L4562`）。
 
@@ -261,7 +261,7 @@
 | 僵王博士 | `40000`（冒险）/ `60000`（其它） | - | - | - | `< 1/10` 冒烟闪光 | `Zombie.cpp:L618,L7895` |
 | 豌豆/辣椒/机枪/窝瓜头 | `270`（窝瓜 `500`） | 坚果 `1100` / 高坚果 `2200` | - | - | 植物僵尸头饰为 Helm | `Zombie.cpp:L676,L698,L721` |
 
-### 速度模型与减速免疫
+### 3.2 速度模型与减速免疫
 
 僵尸运动分为「匀速」与「非匀速」（两腿驱动）两类（《僵尸速度》、`Zombie.cpp:L1096-L1158,L3996-L4040`）：
 
@@ -320,7 +320,7 @@
 | 投篮车 | 是 | 是 | 是 | 投篮 CD `300 cs` 不因减速拉长，仅动画变慢 |
 | 防火目标（铁门/梯子/冰车/投篮） | 视行而定 | 视行而定 | 视行而定 | `IsFireResistant()` 为真：免火豌豆溅射，仍受火豌豆本体/灰烬伤害（`Projectile.cpp:L377`、`Zombie.cpp:L8422`） |
 
-### 核心攻击与触发机制
+### 3.3 核心攻击与触发机制
 
 - **啃食伤害**：每 `4 cs` 造成 `4` 点伤害（`DAMAGE_PER_EAT = TICKS_BETWEEN_EATS = 4`，`Zombie.h:L31-L32`、`Zombie.cpp:L7015-L7027`）；减速时隔帧跳过（`mZombieAge % 2 == 1`），等效每秒 `50` 点（正常 `100` 点）。
 - **白眼/红眼巨人砸击与投小鬼**（`Zombie.cpp:L2029-L2249`、《精确数据》）：
@@ -352,7 +352,7 @@
   - 大部分僵尸：`0.14`、`0.68`；撑杆：`0.38`、`0.8`；读报/梯子：`0.42`；雪橇：`0.33`、`0.83`；小丑：`0.53`；小鬼：`0.33`、`0.79`。
   - 啃大蒜耗时：`1 + ceil(帧数 / 帧速 * 进度 * 100)`；伤害：正常 `ceil(耗时 / 4) * 4`，减速 `ceil(耗时 / 8) * 4`。
 
-### 关底出怪与键控参考
+### 3.4 关底出怪与键控参考
 
 以下数据直采 《键控数据》 与 《精确数据》：
 
@@ -364,9 +364,9 @@
 
 ---
 
-## 判定盒与伤害结算
+## 4 判定盒与伤害结算
 
-### 矩形与圆判定算法
+### 4.1 矩形与圆判定算法
 
 内存坐标含浮点数，判定计算均先截断/转整（`Board.cpp:L9178-L9248`、《精确数据》）：
 
@@ -377,7 +377,7 @@
   - 右行：`right = mX + mWidth - ox`（常规 `mWidth = 120`），`left = right - w`。
   - 纵向：`top = mY + mBodyY + oy`，`bottom = top + h`（`mClipHeight > -100` 时减去 `mClipHeight`）。
 
-### 僵尸攻防判定偏移
+### 4.2 僵尸攻防判定偏移
 
 下表汇总 `Zombie.cpp` 中各僵尸初始化的 `mZombieRect`（防御域）与 `mZombieAttackRect`（攻击域）相对偏移 `(ox, oy, w, h)`：
 
@@ -399,7 +399,7 @@
 | 白眼 / 红眼巨人（`mWidth = 180`） | `(-17, -38, 125, 154)` | `(-30, -38, 89, 154)` | `Zombie.cpp:L345,L352-L353` |
 | 僵王博士 | `(700, 80, 90, 430)` | `(0, 0, 0, 0)` | `Zombie.cpp:L615-L616` |
 
-### 植物防御与触发范围
+### 4.3 植物防御与触发范围
 
 啃食、碾压与砸击要求 `GetRectOverlap(aZombieAttackRect, aPlantRect) >= 20`（`Zombie.cpp:L6344,L6483`）。因此植物 `mPlantRect`（`Plant.cpp:L5179-L5201`）两端各内缩 `20 px` 即为 Wiki 记述的有效受击范围（《精确数据》）：
 
@@ -429,7 +429,7 @@
 | 猫尾草 | `(-800, -600, 1600, 1200)` | 优先飞行单位（权重 `+10000`，`Plant.cpp:L4934`） |
 | 胆小菇害怕 / 磁力菇 | 圆 `(x, y+20)` 半径 `120` / `270` | 磁力菇对啃食僵尸半径 `320`（`Plant.cpp:L1324`、《精确数据》） |
 
-### 子弹判定与溅射公式
+### 4.4 子弹判定与溅射公式
 
 子弹基础伤害与矩形（`Projectile.cpp:L14-L29,L1169-L1196`）：
 
@@ -463,9 +463,9 @@
 
 ---
 
-## 动画时长与事件时序
+## 5 动画时长与事件时序
 
-### 编译动画格式与帧进公式
+### 5.1 编译动画格式与帧进公式
 
 `external/PlantsVsZombies-decompilation/compiled/reanim/*.reanim.compiled` 采用 zlib 压缩二进制格式（`external/PlantsVsZombies-decompilation/Sexy.TodLib/Definition.cpp:L440-L530`）：
 
@@ -485,7 +485,7 @@
 - **同帧结算顺序**：`Plant::Update()` 先调 `UpdateAbilities()` 再调 `UpdateReanim()`（`Plant.cpp:L2894-L2900`）；`Zombie::Update()` 先调 `UpdatePlaying()` 再调 `UpdateReanim()`（`Zombie.cpp:L4250-L4287`）。因此第 `0` 帧调用 `PlayReanim()` 后，帧末推进第 `1` 步，第 `k` 帧逻辑判定读到的是第 `k` 步状态。
 - **减速缩放**：僵尸受减速时 `ApplyAnimRate()` 将 `mAnimRate` 乘 **`0.5f`**（`Zombie.cpp:L6555-L6559`）。
 
-### 巨人砸击与投掷时序
+### 5.2 巨人砸击与投掷时序
 
 解析 `Zombie_gargantuar.reanim.compiled`（`mFPS = 12.0`）并按 `float32` 逐帧模拟得出白眼与红眼巨人核心动作时长（垫材拖延时间计算基准，`Zombie.cpp:L2029-L2248,L6603-L6610,L8957-L8960`）：
 
@@ -500,7 +500,7 @@
 > [!IMPORTANT]
 > 垫材拖延（单次砸击）：不减速巨人自举锤起第 `133 cs` 压扁垫材、第 `207 cs` 才恢复行走；全程减速巨人第 `265 cs` 压扁、第 `413 cs` 恢复行走。`ICE3` 与 `ICE4` 分别对应冻结窗口穿过 `0.74`（第 `105 / 210 cs`）与 `0.64`（第 `133 / 265 cs`）。
 
-### 核心植物动画时长表
+### 5.3 核心植物动画时长表
 
 以下数据均自 `compiled/reanim/*.reanim.compiled` 解压并按 `Plant.cpp` 运行时 `mAnimRate` 与 `float32` 累加逐帧模拟获得：
 
@@ -522,7 +522,7 @@
 | `Chomper`（`12.0`） | `anim_bite` / `chew` / `swallow` | `25/25`、`50/16`、`66/28` | `24.0` / `15.0` / `12.0` | **`105`** / 循环 / **`234`** | 咬中在 `70 cs`；消化 `4000 cs`；`105 + 4000 + 234` 与 Wiki 一致 | `Plant.cpp:L1770,L1826,L1840` |
 | `Umbrellaleaf`（`12.0`） | `anim_idle` / `anim_block` | `4/15`、`19/13` | `10~15` / `22.0` | - / `60` | 触发 `5 cs` 后转 `REFLECTING`，播完 `60 cs` 复原 | `Plant.cpp:L1655-L1674,L4402` |
 
-### 核心僵尸动画时长表
+### 5.4 核心僵尸动画时长表
 
 以下数据均自 `compiled/reanim/*.reanim.compiled` 解压并按 `Zombie.cpp` 运行时 `mAnimRate` 与 `float32` 累加模拟获得；括号内「正常 / 减速」对应 `1.0x` 与 `0.5x` 速率：
 
@@ -548,7 +548,7 @@
 
 ---
 
-## 词条与反编译交叉核验
+## 6 词条与反编译交叉核验
 
 下表显式列出 Wiki（`1.0.0.1051`）与反编译基线（`0.9.9.1029`，含源码内的 `1.0.0.1051` 修正注释）之间的差异及细微出入，建模时须以 `1.0.0.1051` 实测为准：
 

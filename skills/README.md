@@ -8,7 +8,7 @@
 
 在任意 IDE 中启用技能前，先在仓库根目录完成基础环境准备：
 
-1. 安装 Python 3.11+，并以可编辑模式安装本项目（或运行时设置 `PYTHONPATH=src`）：
+1. 安装 Python 3.11+，并以可编辑模式安装本项目（完成后全局可用 `avz-agent`，等同 `python -m agents_vs_zombies`）：
 
    ```powershell
    pip install -e .
@@ -17,10 +17,10 @@
 2. 若需执行 `check-script` 的 32 位语法检查或 `run` 真机测试，从 `config/local.example.toml` 复制生成 `config/local.toml`，按注释填写本机编译器与游戏路径后自检：
 
    ```powershell
-   python -m agents_vs_zombies doctor
+   avz-agent doctor
    ```
 
-3. 若需核验 `AvZ2` 头文件签名，执行 `python -m agents_vs_zombies deps sync --profile runtime` 拉取外部上游依赖至 `external/`。
+3. 若需核验 `AvZ2` 头文件签名，执行 `avz-agent deps sync --profile runtime` 拉取外部上游依赖至 `external/`。
 
 ## 跨 IDE 安装方式
 

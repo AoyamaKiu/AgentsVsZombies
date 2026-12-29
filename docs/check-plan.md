@@ -1,14 +1,14 @@
-# M2a 棋盘推演与计划检查
+# 离线计划推演与骨架代码生成
 
-`check-plan` 读取 JSON 或 `.pvzt` 计划，根据阵型、预定波长与操作生效时刻做离线验算。只依赖 Python 3.11+ 标准库。检查器不启动游戏，也不生成 C++。
+`check-plan` 读取 JSON 或 `.pvzt` 计划，根据阵型、预定波长与操作生效时刻做离线验算。仅依赖 Python 3.11+ 标准库，不启动游戏，也不生成 C++。以下命令使用 `avz-agent`（等同 `python -m agents_vs_zombies`）。
 
 ```text
-python -m agents_vs_zombies check-plan examples/pe10.json
-python -m agents_vs_zombies check-plan examples/pe10.pvzt --chunks --waves 9,19,20
-python -m agents_vs_zombies check-plan examples/pe10.pvzt --detail --waves 9
-python -m agents_vs_zombies check-plan examples/pe24.pvzt --waves 1%4 --no-filter
-python -m agents_vs_zombies check-plan examples/pe24.json --json
-python -m agents_vs_zombies check-plan plan.json --lineup CODE
+avz-agent check-plan examples/pe10.json
+avz-agent check-plan examples/pe10.pvzt --chunks --waves 9,19,20
+avz-agent check-plan examples/pe10.pvzt --detail --waves 9
+avz-agent check-plan examples/pe24.pvzt --waves 1%4 --no-filter
+avz-agent check-plan examples/pe24.json --json
+avz-agent check-plan plan.json --lineup CODE
 ```
 
 ## 分波检查流程
@@ -19,26 +19,28 @@ python -m agents_vs_zombies check-plan plan.json --lineup CODE
 
 选波仅限制逐波记录和相关告警。跨波残血、炮复用、卡片冷却、资源概况和告警总数均按完整计划计算。`--json` 始终输出完整结构。退出码 0 表示全程没有 P0，1 表示有 P0，2 表示输入无效。
 
-### 推演态血量块
+## 推演态血量块
 
 表头上方给出全程炮卡最小复用余量及瓶颈生效时刻。相同告警按波次合并，`w(k-1)→wk` 表示上一波的巨人在当前波触线。
 
+推演态血量块的僵尸名使用英文短 slug（完整中英与 `.pvzt`/IR 词法对照见 [docs/knowledge/00-glossary.md](knowledge/00-glossary.md)）。聚团与血量切块阈值算法口径统一参见 [docs/design-and-algorithms.md](design-and-algorithms.md)。
+
 - 「行组」合并位置、血量、跨波巨人、命中和过滤状态相同的行。「血量块」列出每行的推演种类，不能据此推断实战出怪数量。
 - 「来源」用「本波」或 `w-1`、`w-2` 表示相对波次。同波长、操作和本波推演结果相同的波共用表格，忽略存冰格坐标差异。跨波条目有差异时，`@w2~8` 表示该块只适用于所列波次。
-- 「有效血量」按[本体与一类饰品](knowledge/01-entities-and-numbers.md)之和计算。新生单位用初始值，跨波巨人用命中前的余血区间。「x 区间（列）」为各成员自由移动的列坐标包络。同来源、同命中的地面单位先按空间间隔（至多 120 px）分组，再按血量差（至多 200 HP 或较高血量的 15%，取较大值）分层。跨波巨人、空中小鬼和破土伴舞单列。
+- 「有效血量」按[本体与一类饰品](knowledge/01-entities-and-numbers.md)之和计算。新生单位用初始值，跨波巨人用命中前的余血区间。「x 区间（列）」为各成员自由移动的列坐标包络。同来源、同命中的地面单位按空间与有效血量阈值聚类分层，跨波巨人、空中小鬼和破土伴舞单列。
 - 「命中与风险」标出全覆、`partial`、`miss`、触砸炮线、高度、破土埋深与收尾余血。炸点按同一时刻首次出现的顺序从 `#1` 编号，相同炸点共用编号。纯波末快照只在有跨波巨人、小鬼、触线或收尾记录时展开。
 
-默认按 M1 后场审计过滤矿工和已落地小鬼。矿工要求后场无暴露格，小鬼要求前四列均可清理且落点区无裸露格或二列盲点。快照标题列出已滤种类、行和总条数。空中小鬼始终保留。使用 `--no-filter` 可查看全部推演条目。
+默认按静态后场审计过滤矿工和已落地小鬼。矿工要求后场无暴露格，小鬼要求前四列均可清理且落点区无裸露格或二列盲点。快照标题列出已滤种类、行和总条数。空中小鬼始终保留。使用 `--no-filter` 可查看全部推演条目。
 
-## M2b 纯净 AvZ2 骨架生成
+## 原生 AvZ2 骨架生成
 
 推荐流程为 `plan.pvzt → check-plan → gen-script → check-script → run`。先核对计划的 P0 和 P1，再生成 C++20 脚本。按阵型补全脚本末尾的巨人分支、补冰和换炮逻辑后，重新检查脚本。实战使用与计划一致的阵型码。
 
 ```text
-python -m agents_vs_zombies check-plan plan.pvzt
-python -m agents_vs_zombies gen-script plan.pvzt --output strategy.cpp
-python -m agents_vs_zombies check-script strategy.cpp
-python -m agents_vs_zombies run --script strategy.cpp --lineup CODE
+avz-agent check-plan plan.pvzt
+avz-agent gen-script plan.pvzt --output strategy.cpp
+avz-agent check-script strategy.cpp
+avz-agent run --script strategy.cpp --lineup CODE
 ```
 
 `gen-script` 接受 `.pvzt` 或 JSON，支持 `--lineup CODE`。省略 `--output` 时写到标准输出。生成成功返回 0。计划含 P0 时默认停止并返回 1，`--allow-errors` 可用于导出草稿。输入无效、读写失败、覆盖输入文件、选卡超过 10 张或模仿者超过 1 张均返回 2。
@@ -50,9 +52,9 @@ python -m agents_vs_zombies run --script strategy.cpp --lineup CODE
 ## 计划格式转换
 
 ```text
-python -m agents_vs_zombies plan convert examples/pe10.json
-python -m agents_vs_zombies plan convert examples/pe24.pvzt --to json --output plan.json
-python -m agents_vs_zombies plan convert plan.json --to pvzt --lineup CODE
+avz-agent plan convert examples/pe10.json
+avz-agent plan convert examples/pe24.pvzt --to json --output plan.json
+avz-agent plan convert plan.json --to pvzt --lineup CODE
 ```
 
 计划命令优先按 `.json`、`.pvzt` 后缀识别输入。其他文件按首个非空白字符判断，`{` 表示 JSON。`--lineup` 可覆盖文件中的阵型。
@@ -61,7 +63,7 @@ python -m agents_vs_zombies plan convert plan.json --to pvzt --lineup CODE
 
 ## 紧凑轨道语法
 
-速查模板与常见易错项见 [.pvzt 紧凑轨道编写指南](pvzt-guide.md)。下例与下一节的 JSON 计划等价，完整示例见 [PE10](../examples/pe10.pvzt) 和 [PE24](../examples/pe24.pvzt)。
+完整的 `.pvzt` 语法规则、波块选择器、操作符号大表、节奏模板与高频易错项统一维护于 [.pvzt 紧凑轨道编写指南](pvzt-guide.md)。下例与下一节的 JSON 计划等价，完整示例见 [PE10](../examples/pe10.pvzt) 和 [PE24](../examples/pe24.pvzt)。
 
 ```text
 scene: PE
@@ -75,20 +77,6 @@ slots: puff=2
 w1~2
 PP 550 @ 25 8.2  # 第 2、5 行各一炮
 ```
-
-- 首个波头前使用「字段名: 值」。`len` 和 `speed` 分别是 `wavelength` 和 `game_speed` 的简写。波长可填整数 cs 或秒数（如 `7.5s`），秒数乘 100 后取整到最近的 cs。`zombies` 和 `slots` 用空格或逗号分隔，`zombies: none` 与 `zombies: []` 等价。仅支持默认的 `timing: effect`，拒绝 `operation`。忽略 `rhythm`、`dialect`、`cards`、`protect`。
-- `#` 至行尾为注释。支持全角标点「：，～＠＆；＃」。波头可写 `w1~8,11~18`、`W9-10 len 800 zombies giga`。`w1~8%3` 选第 1、4、7 波，`w1%4` 从第 1 波起每隔 4 波选一次，范围截至第 20 波。各组合并后仍须连续且无重复。
-- `w4~8 cycle` 开始循环，独占一行的 `---` 或 `step` 分隔步骤。波头和 `step` 后可依次加 `len 波长`、`zombies 种类`。
-- 操作格式为「符号 时刻 @ 行号串 列」，`@` 可省略。`;` 等同换行，`&` 右侧省略时刻时沿用前一操作的开始时刻，如 `PP 295 @ 2525 8.8 & I* @ 4 9`。`+N` 相对本波或本步骤上一操作的开始时刻计算。行号串按原序展开，保留重复行。
-
-| 符号 | 含义 |
-| --- | --- |
-| `P S B D`、`PP SS BB DD` | 炮击。双字母至少指定两行 |
-| `E EE` | 收尾炮，`EE` 至少两行。可加目标过滤，如 `E[ADIGGER_ZOMBIE]`、`EE[digger,imp]` |
-| `I I*`、`CORAL CORAL* CORAL:cob` | 现种冰、存冰，以及冰消、存冰消、炮消珊瑚。冰可省坐标 |
-| `A N J` | 樱桃、核弹、辣椒。`A'` 同 `J` |
-| `C c C:卡名 W` | 默认小喷，`W` 同 `C:squash`。操作符末尾加 `!` 表示条件垫材，如 `C! 500 @ 2 8` 仅在该行有巨人时种植。`C 500~620 25 8` 在 500 cs 种下，620 cs 原位铲除 |
-| `X SHOVEL` | 铲除，默认小喷，可指定卡名，如 `X:tall_nut` |
 
 ## 最小 JSON 计划
 
@@ -140,7 +128,7 @@ PP 550 @ 25 8.2  # 第 2、5 行各一炮
 
 ### 坐标与命中
 
-`waves[].snapshots` 在各生效时刻及波末给出 `rows`、跨波巨人 `carry` 与逐落点 `coverage`。坐标为存活且未受阻时的内存 mX 和对应列。快端沿用 M1 最大速度参数，慢端按最小动画均速，冰瓜覆盖行允许持续减速。冰车分段求解。伴舞按首召窗口与最大剩余埋深估算。
+`waves[].snapshots` 在各生效时刻及波末给出 `rows`、跨波巨人 `carry` 与逐落点 `coverage`。坐标为存活且未受阻时的内存 mX 和对应列。快端沿用静态体检的最大速度参数，慢端按最小动画均速，冰瓜覆盖行允许持续减速。冰车分段求解。伴舞按首召窗口与最大剩余埋深估算。
 
 - `ice` 和冰消珊瑚作用于当时在场的各行巨人。冻结与减速共用 1999 cs 窗口，首次冻结 399 至 599 cs，已减速时冻结 299 至 399 cs。投掷取最早解冻时刻，冻结时暂停，正常速度需 105 cs，全程减速需 210 cs。依据[实体数值](knowledge/01-entities-and-numbers.md) 第 18、328、495 行，`Plant.cpp:L4249-4255`、`Zombie.cpp:L4508-4524,6553-6575,7461-7478,8349-8372` 和《精确数据》（PVZ 中文 Wiki）第 639-642 行。
 - 巨人低于半血且存活时按条件投掷。平地离手后第 `t` cs，`x = 巨人起投位置 - 133 - 3t`，`h = 88 + vZ·t - 0.05·t(t+1)/2`，其中 `vZ = 0.5·(投距/3)·0.05`。小鬼判定盒顶边为 `int(mY - h)`，底边为顶边加 115。炮与樱桃均按爆心到矩形的最短距离判定，相切算命中。依据 `Zombie.h:L32`、`Zombie.cpp:L131,2137-2195,2252-2268,3837-3847,6063-6067,8258-8274`、`Board.cpp:L9204-9248,9713-9735`、`Plant.cpp:L4354-4359`、`Projectile.cpp:L613`。
@@ -149,7 +137,7 @@ PP 550 @ 25 8.2  # 第 2、5 行各一炮
 
 ### 收尾分级
 
-巨人按行累积灰烬伤害，`ending.damage` 计可能命中，`guaranteed` 只计全区间命中，各自计至首次致死。跨波残血取上下界，达到可能致死后仍检查首次接触风险。第 9、19、20 波新生巨人按 M1 `analyze_combat` 的陆路 `io_level` 分级。
+巨人按行累积灰烬伤害，`ending.damage` 计可能命中，`guaranteed` 只计全区间命中，各自计至首次致死。跨波残血取上下界，达到可能致死后仍检查首次接触风险。第 9、19、20 波新生巨人按静态体检 `analyze_combat` 的陆路 `io_level` 分级。
 
 - 可能伤害不足且 IO 为 0 时，报 P0 `ENDING_DAMAGE`。
 - 可能伤害不足且 IO 至少为 1 时，报 P1 `ENDING_NATURAL_OUTPUT`，列出 IO 和需自然输出补足的 HP。仍须核对垫材与拖延时间，静态 IO 不保证实战击杀。

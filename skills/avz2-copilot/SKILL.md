@@ -43,6 +43,16 @@ description: >-
 - 执行确定性离线校验命令（`analyze`、`check-plan`、`check-script`），以简明中文汇总发现
 - 交付可直接复制执行的 `pwsh` 真机运行命令，配合战报与血量块反馈迭代脚本
 
+## 中英术语与符号防歧义约定
+
+LLM 使用英文 CoT 推理、编写 `.pvzt` 计划或生成 `AvZ2` 代码时，须遵守以下硬锚定（完整四向对照见 [docs/knowledge/00-glossary.md](../../docs/knowledge/00-glossary.md)）：
+
+- **单字母算子覆盖（禁用旧英文休闲缩写）**：`P` = 玉米炮（`ACOB_CANNON`），`A` = 樱桃（`ACHERRY_BOMB`），`A'`/`J` = 辣椒（`AJALAPENO`），`N` = 毁灭菇（`ADOOM_SHROOM`），`I` = 寒冰菇（`AICE_SHROOM`），`D` = 延迟/拦截炮（绝非 Doom），`C`/`c` = 垫材（绝非 Cherry）。
+- **轨道记法与 `.pvzt` 词法隔离**：轨道理论中的窝瓜 `a` 在 `.pvzt` 写 `W` 或 `C:squash`；复制核/冰 `N'`/`I'` 在 `.pvzt` 头部通过 `slots: doom=2` / `slots: ice=2` 声明；白昼存冰唤醒用 `I*`（现种冰用 `I`）；收尾补炮用 `E`/`EE`；铲除用 `X`。
+- **实体四向锚点**：`红眼巨人` = `AGIGA_GARGANTUAR`（`giga`，6000 HP），`白眼巨人` = `AGARGANTUAR`（`garg`，3000 HP），`小鬼` = `AIMP`（`imp`），`冰车` = `AZOMBONI`（`zomboni`），`舞王` = `ADANCING_ZOMBIE`（`dancing`），`伴舞` = `ABACKUP_DANCER`（`backup`），`海豚` = `ADOLPHIN_RIDER_ZOMBIE`（`dolphin`），`橄榄球` = `AFOOTBALL_ZOMBIE`（`football`），`矿工` = `ADIGGER_ZOMBIE`（`digger`），`撑杆` = `APOLE_VAULTING_ZOMBIE`（`pole`）。离线推演态血量块用英文 slug，真机战报用中文名。
+- **高危工程锚点**：**垫材统一译 `Fodder`（禁译 `Pad`，防与 `Lily Pad` 混淆）**；**炮尾坐标统一取 1 起左侧格（`Cob tail`）**；**推演态 / 实测态血量块对应 `Analytical / Runtime HP Chunk`**。
+- **节奏与核心 `cs` 常量锁死**：优先展开每波序列与波长（`D4`–`D6` 对应旧称 `ch4`–`ch6`，`N` 系对应 `Cxu`）；炮装填 `3475 cs`，陆飞 `373–376 cs`，水飞 `378 cs`，屋顶 `359–392 cs`，最短波长 `601 cs`，刷新判定 `>= 401 cs` + `200 cs` 倒计时（`L-200`），`ICE3` 精确 `+106 cs`（减速 `+211 cs`），单帧结算顺序「植物 → 僵尸 → 子弹」。
+
 ## 标准五步协作流
 
 ### 1. 确认阵型码与节奏意图
@@ -73,7 +83,7 @@ avz-agent check-plan <plan.pvzt>
 # 第二步（中距）：仅对摘要锁定的异常波次查看推演态血量块（HP Chunk）
 avz-agent check-plan <plan.pvzt> --waves 9,19,20
 
-# 第三步（微观，按需）：核对单波原始坐标或取消 M1 后场过滤
+# 第三步（微观，按需）：核对单波原始坐标或取消静态后场覆盖过滤
 avz-agent check-plan <plan.pvzt> --waves 9 --no-filter
 avz-agent check-plan <plan.pvzt> --detail --waves 9
 ```
@@ -81,13 +91,15 @@ avz-agent check-plan <plan.pvzt> --detail --waves 9
 - 重点核查炮复用冷却余量、卡槽 CD 碰撞、跨波巨人残血与旗帜波刷新偏移
 - 退出码 `0` 仅表示无 P0 硬伤，不代表零漏炸风险；P1 项须结合推演态血量块与用户逐一确认
 
-#### `.pvzt` 编写速查
+**`.pvzt` 编写速查**
 
-- **效果轴与 1 起坐标**：时刻一律写本波刷新后的**生效时刻**（`0 <= t <= len`），不手减飞行或咖啡豆提前量；行号串按原序展开（`25` → 第 2、5 行，`2525` → 四炮），`@` 可省略。
-- **头部字段**：`scene`、`lineup`、`len`（支持 `750` 或 `7.5s`）、`speed`、`sun`、`zombies`（空表写 `none`）、`slots`（如 `puff=2 ice=2`）、`repeat`。`#` 至行尾为注释。
-- **波选择器**：`w1~8,11~18`、`w9,19 len 3000`、`w1~7%3,11~17%3`、`w1%4`、`w4~8 cycle`（块内用 `---` 或 `step` 分隔步骤）。
-- **核心符号**：`P`/`PP`/`S`/`B`/`D`（炮击，双字母至少 2 行）、`E`/`EE`/`E[ADIGGER_ZOMBIE]`（收尾补炮）、`I`/`I*`（现种冰 / 白昼存冰唤醒，坐标可省）、`CORAL`/`CORAL*`/`CORAL:cob`（消珊瑚）、`A`/`N`/`J`（樱/核/辣）、`C`/`C:<卡名>`/`W`/`C!`（垫材，`!` 为条件垫材，`T1~T2` 自动生成定时铲除）、`X`/`X:<卡名>`（铲除）。
-- **串联写法**：`;` 等同换行，`&` 表示同刻（右侧省略时刻时沿用前项起始时刻），`+N` 表示相对同波上一操作偏移 `N cs`。
+完整语法、模板与易错项见 [docs/pvzt-guide.md](../../docs/pvzt-guide.md)，编写时紧盯五条核心提醒：
+
+- **效果轴与 1 起坐标**：时刻一律写刷新后的生效时刻（`0 <= t <= len`），不手减飞行或唤醒提前量；行号串逐位展开，`@` 可省。
+- **存冰与夜场区分**：白昼唤醒存冰写 `I*`/`CORAL*`，现种冰写 `I`/`CORAL`；夜场禁用 `I*`/`CORAL*`。
+- **垫材与收尾词法**：默认垫材 `C`/`c`（`puff`），窝瓜写 `W` 或 `C:squash`，`!` 标示条件主动垫材，`T1~T2` 自动生成定时铲除；收尾补炮写 `E`/`EE`（支持 `[目标]`）。
+- **多槽与铲除**：头部 `slots: puff=2 ice=2` 声明模仿者或双槽；铲除写 `X` 或 `X:<卡名>`。
+- **串联语法**：`;` 等同换行，`&` 同刻沿用前项时刻，`+N` 相对同波上一操作偏移 `N cs`。
 
 ### 3. 生成纯净 AvZ2 骨架并补全动态逻辑
 
@@ -150,6 +162,7 @@ avz-agent run --script scripts/<name>.cpp --lineup <CODE> --rounds 3 --speed 3
 
 | 资料路径 | 用途说明 |
 | :--- | :--- |
+| `docs/knowledge/00-glossary.md` | 中英术语、`.pvzt`/IR 词法与 `AvZ2` 符号四向对照词典 |
 | `docs/pvzt-guide.md` | `.pvzt` 紧凑轨道速查语法、模板、防坑对照与 CLI 闭环 |
 | `docs/check-plan.md` | `check-plan` 物理推演口径、推演态血量块与 `gen-script` 详细规范 |
 | `docs/knowledge/05-tactics-to-avz2-cookbook.md` | 人类战术理念到 `AvZ2` 代码的确定性映射手册 |

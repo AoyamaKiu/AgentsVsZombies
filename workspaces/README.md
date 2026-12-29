@@ -33,16 +33,16 @@ workspaces/<name>/
 
 ## 操作流程
 
-`run` 默认按轮数和倍速估算总时限，按倍速估算静默时限。`--timeout` 和 `--idle-timeout` 分别以秒覆盖这两项，设为 0 可独立关闭。中断后仍归档已接收记录，退出码为 130。
+安装工具后，终端可直接使用 `avz-agent`（等同 `python -m agents_vs_zombies`）。`run` 默认按轮数和倍速估算总时限，按倍速估算静默时限。`--timeout` 和 `--idle-timeout` 分别以秒覆盖这两项，设为 0 可独立关闭。中断后仍归档已接收记录，退出码为 130。
 
 ```powershell
-$code = python -m agents_vs_zombies lineup encode "0,2c 2 3 1 0 0"
-python -m agents_vs_zombies init-workspace demo --lineup $code
-python -m agents_vs_zombies run --workspace workspaces/demo --dry-run
+$code = avz-agent lineup encode "0,2c 2 3 1 0 0"
+avz-agent init-workspace demo --lineup $code
+avz-agent run --workspace workspaces/demo --dry-run
 # 补全 script.cpp 并配置运行环境后执行
-python -m agents_vs_zombies run --workspace workspaces/demo --capture-incidents --max-incidents 3
+avz-agent run --workspace workspaces/demo --capture-incidents --max-incidents 3
 $run = Get-ChildItem workspaces/demo/runs -Directory | Sort-Object LastWriteTime | Select-Object -Last 1
-python -m agents_vs_zombies diagnose "$run/telemetry.jsonl" --lineup $code --json --output "$run/details.json"
+avz-agent diagnose "$run/telemetry.jsonl" --lineup $code --json --output "$run/details.json"
 ```
 
 初始化拒绝覆盖同名目录。运行时显式传入的 `--script`、`--lineup`、`--rounds` 和 `--speed` 优先。编译、遥测和截图使用纯 ASCII 缓存路径。实跑结束后按本地时间归档，同秒重名时追加序号。胜利、战败、超时和进程退出均生成战报。`--dry-run` 仅生成配置。
@@ -70,14 +70,32 @@ python -m agents_vs_zombies diagnose "$run/telemetry.jsonl" --lineup $code --jso
 }
 ```
 
-`merge_window_cs` 默认 5 cs，仅合并操作生效快照。`damage_merge_window_cs` 默认 50 cs，为非负整数。同株相邻扣血间隔不超过该值时累计伤害，回血、移除或轮末立即结算。
+### 配置项与参数开关
 
-- `diagnose` 自动读取同目录配置中的 `compound_ops`。省略 `round_index` 时逐轮匹配。按轮号和快照号合并同期生效操作，联合快照只记一次。复合窗口另列首个生效前至最后生效后的净变化，不与单次结果相加。窗口内的其他伤害也会计入。
-- `diagnose --chunks` 展示逐帧血量块及排除原因。默认读取同目录 `run_config.json` 中的 `sampling_rules.diagnostics`。`--filter-config` 可传入上面的 `diagnostics` 对象或其 JSON 文件路径，整体覆盖归档配置。`--no-filter` 保留所有存活僵尸。
-- 默认黑名单在原始存活数达到 15 时排除普通、旗帜、路障、读报和鸭子救生圈。手动名单和自动规则独立于密度。`extra_blacklist` 与 `unblacklist` 支持混用整数 ID 和中文名，如 `[17, "小鬼"]`。豁免优先。提供 `--lineup` 后启用后场覆盖与分段火力估算。啃食者和距离固定核心前沿不超过 80 px 的常规地面僵尸始终保留。
-- 同路、同兵种、同出生波先按位置分团再按有效血量分块。1 至 3 只的排头块只有在最高有效血量为正、未超过块内最大有效血量上限的 35%，且自然输出足以收尾时，才视为濒死。IO 为 0 时只计剩余路程的估算伤害。IO 至少为 1 时，对有移速数据的常规地面僵尸，取剩余估算伤害与 `200 × IO` 的较大值作为收尾预算。这些阈值仅用于诊断。
-- 濒死排头触发安全阀时单列并标记「濒死排头」。其余濒死排头仅在最高有效血量不超过后方最近主力块（至少 4 只）的最低有效血量时并入该块。
-- 有效血量按本体加一类防具统计，二类盾单列。旧快照中的合计护具全部按一类处理。原群净减按完整对象编号核对，消失者按剩余血量归零处理，新生者单列。缺帧时净减未知。高血量小群仅提示疑似漏炸。
-- JSON 中的 `transitions` 保留全部原群成员。非负编号对应展示块下标，`-1` 表示该帧被排除，`null` 表示已消失。
-- 前线净距使用过滤前的原始快照，以 `--lineup` 的固定核心植物受击矩形右缘为基准，排除矿工、小鬼、蹦极和飞行或爆球中的气球。气球落地后恢复计入。缺阵型、核心或常规僵尸时省略对应净距。仍在飞行且 x < 240 px 的气球单独提示。
-- 阳光变化取每轮首末有效样本之差。波前时长不计为异常，后续超时刷新或波长达到 [普通波超时区间下限](../docs/knowledge/02-spawning-refresh-and-board.md) 时提示复查。
+| 项或开关 | 类型 | 必填 | 说明 |
+| --- | --- | :---: | --- |
+| `merge_window_cs` | 整数 | 否 | 操作生效快照的合并窗口，默认 5 cs |
+| `damage_merge_window_cs` | 整数 | 否 | 同株连续受损的折叠窗口，默认 50 cs；回血、移除或轮末立即结算 |
+| `extra_probes` | 数组 | 否 | 额外帧内探测点，指定波号、相对时刻与标签 |
+| `compound_ops` | 数组 | 否 | 复合操作归并窗口；省略 `round_index` 时逐轮匹配 |
+| `diagnostics.enabled` | 布尔 | 否 | 是否启用诊断过滤，默认 `true` |
+| `diagnostics.density_threshold` | 整数 | 否 | 默认黑名单启用的存活总数阈值，默认 `15` |
+| `diagnostics.use_default_blacklist` | 布尔 | 否 | 是否启用默认杂兵黑名单，默认 `true` |
+| `diagnostics.extra_blacklist` | 数组 | 否 | 手动黑名单，支持混用整数 ID 与中文名（如 `[17, "小鬼"]`） |
+| `diagnostics.unblacklist` | 数组 | 否 | 手动豁免名单，优先级高于黑名单 |
+| `diagnostics.auto_rear_blacklist` | 布尔 | 否 | 结合静态后场审计自动过滤全覆盖后场威胁（需 `--lineup`） |
+| `diagnostics.auto_firezone_filter` | 布尔 | 否 | 启用火力区炮灰过滤（需 `--lineup`） |
+| `diagnostics.frontline_safety_px` | 整数 | 否 | 贴脸安全阀保护距离，默认 `80` px |
+| `--chunks` | 开关 | 否 | 展示逐帧血量块及排除原因；默认读取同目录 `run_config.json` 中的 `sampling_rules.diagnostics` |
+| `--filter-config` | 路径/JSON | 否 | 传入 `diagnostics` 对象或 JSON 文件路径，整体覆盖归档配置 |
+| `--no-filter` | 开关 | 否 | 禁用全部排除规则，保留所有存活僵尸 |
+| `--lineup` | 字符串 | 否 | 启用后场覆盖、火力区估算与核心前沿净距计算 |
+
+### 判读要点
+
+血量块聚类阈值、排除法则、贴脸安全阀、濒死排头门禁及前线警报算法口径，统一参见 [算法设计与核心模型说明](../docs/design-and-algorithms.md)。
+
+- **复合操作窗口**：`diagnose` 自动读取 `compound_ops` 归并同期生效操作，另列首个生效前至最后生效后的净变化（不与单次结果相加，窗口内其他伤害也会计入）。
+- **状态去向追踪**：JSON 中的 `transitions` 保留全部原群成员。非负下标为展示块，`-1` 表示该帧排除，`null` 表示已消失。原群净减按完整对象编号核对，缺帧时净减未知。
+- **有效血量与前线净距**：有效血量按本体加一类防具统计，二类盾单列。前线净距基于原始未过滤快照，排除矿工、小鬼、蹦极与飞行/爆球气球（落地后恢复）；低空飞行气球单独警报。
+- **阳光与刷新提醒**：阳光变化取每轮首末有效样本之差。波前时长不计为异常，后续超时刷新或波长达到 [普通波超时区间下限](../docs/knowledge/02-spawning-refresh-and-board.md) 时提示复查。
