@@ -15,26 +15,20 @@
 
 ## 分层职责
 
-```text
-原始公开资料 + 开源源码核对
-        │
-        ▼
-  [parser] ──► data/（静态真相表与 6 个高轮次空场地存档）+ 阵型结构化网格
-        │
-        ▼
- [analyzer] ──► 静态空间盲区体检报告 & 单怪自然输出评估
-        │
-        ▼
- [compiler] ──► 轻量棋盘推理 IR（.pvzt/JSON 互转、check-plan 与推演态血量块）+ 原生 AvZ2 骨架生成（gen-script）
-        │
-        ▼
-  [runtime] ──► 静态红线检查（check-script）+ 三段式 AvZ2 静态脚手架执行
-        │
-        ▼
-[diagnostics] ─► 血量块（HpChunk）聚类、排除法则、事故抓拍与中文战报
-        │
-        ▼
-   [agent] ──► CLI / MCP 工具封装
+```mermaid
+flowchart TD
+    Src["原始公开资料与开源源码核对"] --> Parser["parser（阵型解析层）"]
+    Parser --> ParserOut["data/ 静态存档与阵型结构化网格"]
+    Parser --> Analyzer["analyzer（静态体检层）"]
+    Analyzer --> AnalyzerOut["静态空间盲区体检报告与单怪自然输出评估"]
+    Analyzer --> Compiler["compiler（声明式推理层）"]
+    Compiler --> CompilerOut["轻量棋盘推理 IR（.pvzt/JSON、check-plan、推演态血量块）与原生 AvZ2 骨架生成（gen-script）"]
+    Compiler --> Runtime["runtime（真机执行层）"]
+    Runtime --> RuntimeOut["静态红线检查（check-script）与三段式 AvZ2 静态脚手架执行"]
+    Runtime --> Diag["diagnostics（语义诊断层）"]
+    Diag --> DiagOut["血量块（HpChunk）聚类、排除法则、事故抓拍与中文战报"]
+    Diag --> Agent["agent（智能体适配层）"]
+    Agent --> AgentOut["CLI / MCP 工具封装"]
 ```
 
 ### 阵型解析层（`parser`）

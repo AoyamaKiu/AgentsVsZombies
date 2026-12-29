@@ -5,6 +5,7 @@
 相关总览与伴生专题：
 
 - 总体架构与算法索引：[design-and-algorithms.md](../design-and-algorithms.md)
+- 静态阵型体检与编解码：[static-analysis.md](static-analysis.md)
 - 血量块聚类与跨层诊断：[hp-chunk-diagnostics.md](hp-chunk-diagnostics.md)
 - 操作语法与命令契约：[pvzt-guide.md](../pvzt-guide.md)、[check-plan.md](../check-plan.md)
 - 术语与符号四向对照：[00-glossary.md](../knowledge/00-glossary.md)
@@ -32,13 +33,13 @@
 
 系统将「面向人类与 LLM 的紧凑书写层」与「面向推演器的规范计算层」分离，整体数据流如下：
 
-```text
-  紧凑轨道文本 (.pvzt)  ──┐
-                          ├─► 统一 WavePlan AST ──► 闭式解析推演 (check-plan) ──► PlanReport / 血量块
-  结构化 JSON 计划 ───────┘    (含往返守恒校验)                  │
-                                                                 │ (无 P0 阻塞)
-                                                                 ▼
-                                                 单向降级纯净 AvZ2 C++20 骨架 (gen-script)
+```mermaid
+flowchart LR
+    Pvzt["紧凑轨道文本 (.pvzt)"] --> Ast["统一 WavePlan AST（含往返守恒校验）"]
+    Json["结构化 JSON 计划"] --> Ast
+    Ast --> Check["闭式解析推演 (check-plan)"]
+    Check --> Report["PlanReport / 推演态血量块"]
+    Check -->|"无 P0 阻塞"| Codegen["单向降级纯净 AvZ2 C++20 骨架 (gen-script)"]
 ```
 
 源码职责与核心入口对应关系见下表：

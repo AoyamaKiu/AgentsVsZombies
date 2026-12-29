@@ -3,7 +3,7 @@
 本文档面向算法评审者与协作者，完整展开 `AgentsVsZombies` 中血量块（`HpChunk`）的数据结构、聚类与折叠算法、守恒校验机制、全部经验诊断阈值及已知算法盲区。所有公式、阈值与函数行号均核验自仓库源码。
 
 > [!NOTE]
-> 文中涉及的经验诊断阈值均为工程判读策略，并非原版游戏原生常量。总览与其他模块定位参见 [算法设计与核心模型说明](../design-and-algorithms.md)。
+> 文中涉及的经验诊断阈值均为工程判读策略，并非原版游戏原生常量。总览与其他伴生白皮书参见 [算法设计与核心模型说明](../design-and-algorithms.md)、[静态阵型体检与阵型码编解码算法详解](static-analysis.md) 及 [IR 与闭式解析包络算法白皮书](ir-and-envelope.md)。
 
 ## 1 设计动机与核心直觉
 
@@ -26,6 +26,21 @@
 | 离线推演态（Analytical HP Chunk） | `compiler/chunks.py` | 英文 slug（如 `giga`） | 计划推演包络区间与命中状态 | 对称行合并、同构波折叠与静态风险定位 |
 
 两条路径共享空间断裂阈值 `_MAX_GAP = 120` px、有效血量容差函数 `hp_tolerance()` 及静态后场全覆过滤口径，避免离线推演与真机诊断使用两套割裂尺度。
+
+```mermaid
+flowchart TD
+    Raw["真机遥测 13 元组存活数组（32 位代次 ID）"] --> Filter["贴脸安全阀（啃食 / 80 px）与四层排除法则"]
+    Filter -->|"保留展示（人数守恒）"| Space["同源分组后按 x 间距 120 px 空间切团"]
+    Filter -->|"记入排除原因计数"| Ledger["双守恒账本与跨帧 transitions 矩阵"]
+    Space --> HpSplit["团内按 eff_hp 容差 max(200, 15%) 血量切块"]
+    HpSplit --> Head["濒死排头三重门禁（< 4 只 / <= 35% / 自然输出预算）"]
+    Head --> Outliers["几何离群漏炸判定 (find_outliers) 与排序输出"]
+    Outliers --> Ledger
+
+    Plan["离线推演包络快照 (check-plan)"] --> Shared["复用 _MAX_GAP=120 / hp_tolerance / 后场过滤"]
+    Shared --> Fold["对称行合并 / 同构波折叠 / 跨波触线归并"]
+    Fold --> AChunk["推演态血量块（Analytical HP Chunk）"]
+```
 
 ## 2 真机实测态血量块聚类与漏炸识别
 

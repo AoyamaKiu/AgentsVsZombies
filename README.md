@@ -58,6 +58,7 @@
 | 文档路径 | 内容范围 |
 | :--- | :--- |
 | [docs/design-and-algorithms.md](docs/design-and-algorithms.md) | 静态体检、棋盘推演与血量块诊断的核心模型与算法总览 |
+| [docs/algorithms/static-analysis.md](docs/algorithms/static-analysis.md) | 阵型码编解码、几何审计、最坏初相自然输出、近似假设与盲区清单 |
 | [docs/algorithms/ir-and-envelope.md](docs/algorithms/ir-and-envelope.md) | 计划中间表示（IR）、闭式解析包络公式、近似假设与盲区清单 |
 | [docs/algorithms/hp-chunk-diagnostics.md](docs/algorithms/hp-chunk-diagnostics.md) | 血量块聚类与折叠算法、经验诊断阈值及已知盲区清单 |
 | [docs/architecture.md](docs/architecture.md) | 六层 Python 包架构、目录职责与接口边界 |
