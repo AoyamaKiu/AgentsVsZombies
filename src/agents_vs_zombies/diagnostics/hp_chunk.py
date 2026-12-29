@@ -128,8 +128,13 @@ def _split(group, gap):
     yield group[start:]
 
 
+def hp_tolerance(max_hp: int) -> float:
+    """ADR-0005 effective HP tier threshold for live and projected groups."""
+    return max(200, 0.15 * max_hp)
+
+
 def _hp_gap(a: Zombie, b: Zombie) -> bool:
-    return b.eff_hp - a.eff_hp > max(200, 0.15 * max(a.eff_max_hp, b.eff_max_hp))
+    return b.eff_hp - a.eff_hp > hp_tolerance(max(a.eff_max_hp, b.eff_max_hp))
 
 
 def _cohort(group: list[Zombie], context: DiagnosticContext | None):

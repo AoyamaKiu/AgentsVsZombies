@@ -4,12 +4,31 @@
 
 ```text
 python -m agents_vs_zombies check-plan examples/pe10.json
-python -m agents_vs_zombies check-plan examples/pe10.pvzt --detail
+python -m agents_vs_zombies check-plan examples/pe10.pvzt --chunks --waves 9,19,20
+python -m agents_vs_zombies check-plan examples/pe10.pvzt --detail --waves 9
+python -m agents_vs_zombies check-plan examples/pe24.pvzt --waves 1%4 --no-filter
 python -m agents_vs_zombies check-plan examples/pe24.json --json
 python -m agents_vs_zombies check-plan plan.json --lineup CODE
 ```
 
-默认输出精炼中文总结（按 `P0 / P1 / P2` 分类聚合，便于人工快速审阅日志）；追加 `--detail` 输出完整逐波坐标与时间轴；追加 `--json` 输出完整机器可读结构。退出码 0 表示没有 P0，1 表示有 P0，2 表示输入无效。P1 需要核对实际移动、分支与站位。P2 提示阳光、存冰和换炮条件。零 P0 仍可能有漏炸风险。
+## 分波检查流程
+
+按「先大后小」的顺序检查。先从默认中文总结的 P0 硬伤和 P1 风险锁定目标波，再用 `--chunks --waves 9,19,20` 查看血量块，最后用 `--detail --waves 9` 核对单波坐标和资源时间轴。P2 提示阳光、存冰和换炮条件。零 P0 仍可能有漏炸风险。
+
+`--chunks` 和 `--detail` 默认展示全部波次。单用 `--waves` 自动展示血量块。选择器沿用轨道波头语法，可省略开头的 `w`，如 `4-8`、`w4~8`、`1~8,11~18`、`1%4`。重复波、计划外波号或非法选择器返回 2。
+
+选波仅限制逐波记录和相关告警。跨波残血、炮复用、卡片冷却、资源概况和告警总数均按完整计划计算。`--json` 始终输出完整结构。退出码 0 表示全程没有 P0，1 表示有 P0，2 表示输入无效。
+
+### 推演态血量块
+
+表头上方给出全程炮卡最小复用余量及瓶颈生效时刻。相同告警按波次合并，`w(k-1)→wk` 表示上一波的巨人在当前波触线。
+
+- 「行组」合并位置、血量、跨波巨人、命中和过滤状态相同的行。「血量块」列出每行的推演种类，不能据此推断实战出怪数量。
+- 「来源」用「本波」或 `w-1`、`w-2` 表示相对波次。同波长、操作和本波推演结果相同的波共用表格，忽略存冰格坐标差异。跨波条目有差异时，`@w2~8` 表示该块只适用于所列波次。
+- 「有效血量」按[本体与一类饰品](knowledge/01-entities-and-numbers.md)之和计算。新生单位用初始值，跨波巨人用命中前的余血区间。「x 区间（列）」为各成员自由移动的列坐标包络。同来源、同命中的地面单位先按空间间隔（至多 120 px）分组，再按血量差（至多 200 HP 或较高血量的 15%，取较大值）分层。跨波巨人、空中小鬼和破土伴舞单列。
+- 「命中与风险」标出全覆、`partial`、`miss`、触砸炮线、高度、破土埋深与收尾余血。炸点按同一时刻首次出现的顺序从 `#1` 编号，相同炸点共用编号。纯波末快照只在有跨波巨人、小鬼、触线或收尾记录时展开。
+
+默认按 M1 后场审计过滤矿工和已落地小鬼。矿工要求后场无暴露格，小鬼要求前四列均可清理且落点区无裸露格或二列盲点。快照标题列出已滤种类、行和总条数。空中小鬼始终保留。使用 `--no-filter` 可查看全部推演条目。
 
 ## 计划格式转换
 

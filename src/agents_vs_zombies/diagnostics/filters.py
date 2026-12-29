@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from math import isfinite
 
 from agents_vs_zombies.analyzer import analyze_combat, analyze_geometry
+from agents_vs_zombies.analyzer.geometry import rear_coverage
 from agents_vs_zombies.parser.lineup import Lineup, parse_lineup
 from .frontline import ADIGGER_ZOMBIE, AIMP, fixed_core_edges, regular_approach
 from .hp_chunk import Zombie, zombie_type_id
@@ -53,18 +54,9 @@ class DiagnosticFilterConfig:
 
 
 def _rear_blacklist(lineup: Lineup) -> set[tuple[int, int]]:
-    geometry = analyze_geometry(lineup)
-    covered = set()
-    for lane in geometry["digger"]:
-        if lane["applicable"] and lane["rear"] and not any(c["exposed"] for c in lane["rear"]):
-            covered.add((lane["row"], ADIGGER_ZOMBIE))
-    for lane in geometry["imp"]:
-        cleanup = {c["col"] for c in lane["cleanup"] if c["covered"]}
-        # M1 rear audit: docs/knowledge/04 《空间防御分区模型》
-        if cleanup >= {1, 2, 3, 4} and all(
-                c["armor"] != "exposed" and not c["c2_gap"] for c in lane["zone"]):
-            covered.add((lane["row"], AIMP))
-    return covered
+    kinds = {"digger": ADIGGER_ZOMBIE, "imp": AIMP}
+    return {(row, kinds[name]) for row, names in rear_coverage(analyze_geometry(lineup)).items()
+            for name in names}
 
 
 # Same pessimistic px/cs envelope as M1. Use the fastest possible state

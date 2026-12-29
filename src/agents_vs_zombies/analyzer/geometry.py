@@ -162,6 +162,20 @@ def _rear(lineup, r, sources):
             dict(row=r, applicable=not roof, rear=digger))
 
 
+def rear_coverage(geometry: dict) -> dict[int, list[str]]:
+    """Rows passing the M1 rear audit (04, rear-zone defense)."""
+    covered = {}
+    for lane in geometry["digger"]:
+        if lane["applicable"] and lane["rear"] and not any(c["exposed"] for c in lane["rear"]):
+            covered.setdefault(lane["row"], []).append("digger")
+    for lane in geometry["imp"]:
+        cleanup = {c["col"] for c in lane["cleanup"] if c["covered"]}
+        if cleanup >= {1, 2, 3, 4} and all(
+                c["armor"] != "exposed" and not c["c2_gap"] for c in lane["zone"]):
+            covered.setdefault(lane["row"], []).append("imp")
+    return covered
+
+
 def _grave_audit(lineup: Lineup) -> dict:
     # AUD-19. Challenge.cpp:L2959-L2982,L3017-L3025 and Board.cpp:L419-L438.
     # Only graves and ladders are encoded among the excluded grid items.

@@ -180,10 +180,18 @@ def _cmd_plan_convert(args: argparse.Namespace) -> int:
 
 
 def _cmd_check_plan(args: argparse.Namespace) -> int:
-    from agents_vs_zombies.compiler import check_plan, format_report, format_summary_zh
+    from agents_vs_zombies.compiler import check_plan, format_chunks_zh, format_report, format_summary_zh
+    from agents_vs_zombies.compiler.pvzt import _selector
 
     try:
         plan, _ = _read_plan(Path(args.plan), args.lineup)
+        waves = None
+        if args.waves is not None:
+            selector = args.waves.strip().lower().removeprefix("w")
+            numbers = list(map(int, _selector(selector).split(",")))
+            waves = set(numbers)
+            if len(numbers) != len(waves) or waves.difference(w.wave for w in plan.waves):
+                raise ValueError("Duplicate or absent wave in --waves")
         report = check_plan(plan)
     except (OSError, ValueError, OverflowError) as exc:
         print(f"Invalid plan: {exc}", file=sys.stderr)
@@ -191,7 +199,9 @@ def _cmd_check_plan(args: argparse.Namespace) -> int:
     if args.json:
         print(report.to_json())
     elif args.detail:
-        print(format_report(report))
+        print(format_report(report, waves=waves))
+    elif args.chunks or waves is not None:
+        print(format_chunks_zh(report, waves=waves, filter_rear=not args.no_filter))
     else:
         print(format_summary_zh(report))
     return int(bool(report.errors))
@@ -384,6 +394,9 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("plan", metavar="PLAN")
     check.add_argument("--lineup", metavar="CODE", help="Override the plan lineup.")
     check.add_argument("--detail", action="store_true", help="Emit full wave-by-wave coordinate report.")
+    check.add_argument("--chunks", action="store_true", help="Show compact analytical HP chunks.")
+    check.add_argument("--waves", metavar="SELECTOR", help="Scope chunks or detail, e.g. 9,19,20 or w1~8.")
+    check.add_argument("--no-filter", action="store_true", help="Keep rear-covered enemies in chunks.")
     check.add_argument("--json", action="store_true", help="Emit JSON.")
     check.set_defaults(handler=_cmd_check_plan)
 

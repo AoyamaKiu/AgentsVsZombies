@@ -2,6 +2,8 @@
 from dataclasses import dataclass, field
 import json
 
+from .ir import PlanOp
+
 
 @dataclass
 class PlanReport:
@@ -20,13 +22,19 @@ class PlanReport:
     cob_timeline: list[dict] = field(default_factory=list)
     card_ledger: list[dict] = field(default_factory=list)
     transition_cs: int = 0
+    # Display metadata stays outside the public JSON schema.
+    rear_covered: dict[int, list[str]] = field(default_factory=dict, repr=False)
+    _ops: dict[tuple[int, int], tuple[PlanOp, ...]] = field(default_factory=dict, repr=False)
+    _smashes: set[tuple[int, int, int, int, str]] = field(default_factory=set, repr=False)
+    _carry_hits: dict[tuple[int, int, int, int, str], dict] = field(default_factory=dict, repr=False)
 
     @property
     def sun_balance(self):
         return None if self.sun_start is None else self.sun_start - self.sun_spent
 
     def to_dict(self):
-        return dict(vars(self), sun_balance=self.sun_balance)
+        data = {k: v for k, v in vars(self).items() if not k.startswith("_") and k != "rear_covered"}
+        return dict(data, sun_balance=self.sun_balance)
 
     def to_json(self):
         return json.dumps(self.to_dict(), ensure_ascii=False, allow_nan=False)
@@ -36,7 +44,7 @@ class PlanReport:
         bucket.append(dict(code=code, wave=wave, t=t, message=message, **details))
 
 
-def format_report(report: PlanReport):
+def format_report(report: PlanReport, waves: set[int] | None = None):
     margin = report.cob_reuse_margin
     balance = "unspecified" if report.sun_balance is None else report.sun_balance
     lines = [f"{report.scene} | {report.duration_cs} cs | repeat={report.repeat} | "
@@ -48,23 +56,31 @@ def format_report(report: PlanReport):
         # JSON keeps the complete chronological list of individual alerts.
         grouped = {}
         for issue in issues:
+            if waves is not None and issue["wave"] is not None and issue["wave"] not in waves:
+                continue
             key = issue["code"], issue["t"], issue["message"]
             grouped.setdefault(key, []).append(issue["wave"])
-        for (code, t, message), waves in grouped.items():
-            where = " w" + ",".join(map(str, waves)) if waves[0] else ""
+        for (code, t, message), numbers in grouped.items():
+            where = " w" + ",".join(map(str, numbers)) if numbers[0] else ""
             if t is not None:
                 where += f" +{t}cs"
             lines.append(f"P{level}{where} {code}  {message}")
     lines.append("Resources (absolute cs)")
     for shot in report.cob_timeline:
+        if waves is not None and shot["wave"] not in waves:
+            continue
         lines.append(f"  w{shot['wave']} {shot['cob']} -> {shot['target']} fire={shot['fire_cs']} "
                      f"ready={shot['ready_cs']} margin={shot['margin_cs']}")
     for use in report.card_ledger:
+        if waves is not None and use["wave"] not in waves:
+            continue
         lines.append(f"  w{use['wave']} {use['card']} use={use['use_cs']} ready={use['ready_cs']} "
                      f"margin={use['margin_cs']} cost={use['cost']}" +
                      (f" balance={use['balance']}" if use["balance"] is not None else ""))
     lines.append("Free movement by row (mX px / column), conditional on survival")
     for wave in report.waves:
+        if waves is not None and wave["wave"] not in waves:
+            continue
         lines.append(f"w{wave['wave']} start={wave['start_cs']} length={wave['wavelength']} cs")
         for snap in wave["snapshots"]:
             lines.append(f"  +{snap['t']} {' '.join(snap['events'])}")
@@ -182,5 +198,6 @@ def format_summary_zh(report: PlanReport) -> str:
             lines.append(f"  - {label}（{where}）")
 
     lines.append("")
-    lines.append("提示: 追加 --detail 查看完整逐波坐标与时间轴；追加 --json 输出机器可读 JSON。")
+    lines.append("提示: 先从总结锁定目标波，再用 --chunks --waves <selector> 查看血量块。"
+                 "--detail 查看逐波坐标与时间轴，--json 输出完整 JSON。")
     return "\n".join(lines)

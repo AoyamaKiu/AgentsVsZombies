@@ -9,7 +9,9 @@ from dataclasses import dataclass
 from math import gcd
 
 from agents_vs_zombies.analyzer.combat import GARG_HP, GIGA, analyze_combat
-from agents_vs_zombies.analyzer.geometry import GLOOM, ICE, TALL, front, grid_x
+from agents_vs_zombies.analyzer.geometry import (
+    GLOOM, ICE, TALL, analyze_geometry, front, grid_x, rear_coverage,
+)
 from agents_vs_zombies.parser.lineup import COB
 from . import physics as p
 from .ir import ASH, WavePlan
@@ -234,15 +236,23 @@ def _blast(scene, op, row, name, x, rise=0, altitude=0, altitude_min=None):
     return p.coverage(scene, op, row, name, x, rise, altitude, altitude_min)
 
 
+def _blast_reach(op):
+    if op.op == "jalapeno":
+        return 0  # Plant.cpp:L4272-4285
+    return (p.DOOM_BLAST if op.op == "doom" else p.DEFAULT_BLAST)[1]
+
+
 def _giants(report, wave, now, t, ops, giants, fronts, snap, imps):
     threats = defaultdict(list)
     for g in giants:
         cold = g.row in report.winter_rows
         x = g.advance(now, cold)
         line = fronts[g.row]
+        key = wave.wave, t, g.row, g.wave, g.name
         if (line is not None and int(x[0]) <= line
                 and (g.smash_line is None or line < g.smash_line)):
             g.smash_line = line
+            report._smashes.add(key)
             threats[g.wave, int(x[0]), line].append(f"r{g.row}/{g.name}")
         if g.wave != wave.wave:
             snap["carry"].append(dict(name=g.name, row=g.row, from_wave=g.wave,
@@ -250,6 +260,10 @@ def _giants(report, wave, now, t, ops, giants, fronts, snap, imps):
                                       max_hp=HP[g.name]-g.guaranteed, **_point(x)))
         for op in ops:
             status = _blast(report.scene, op, g.row, g.name, x)
+            if (g.wave != wave.wave and (op.shot or op.op in ASH)
+                    and abs(g.row - op.row) <= _blast_reach(op)):
+                target = "cob" if op.shot else op.op, op.row, op.col
+                report._carry_hits.setdefault(key, {})[target] = status
             # Each bound counts through its own first lethal impact.
             if status != "miss" and g.damage < HP[g.name]:
                 g.damage += p.ASH_DAMAGE
@@ -324,9 +338,7 @@ def _coverage(report, wave, ops, snap):
             continue
         misses, shifted, clipped = [], [], []
         records = []
-        reach = (p.DOOM_BLAST if kind == "doom" else p.DEFAULT_BLAST)[1]
-        if kind == "jalapeno":
-            reach = 0  # Plant.cpp:L4272-4285
+        reach = _blast_reach(op)
         for row, enemies in snap["rows"].items():
             r = int(row)
             if abs(r-op.row) > reach:
@@ -396,6 +408,7 @@ def check_plan(plan: WavePlan) -> PlanReport:
     duration = sum(w.wavelength for w in plan.waves)
     report = PlanReport(board.scene, len(cobs), duration, plan.repeat,
                         sorted(p.winter_rows(board)), plan.sun)
+    report.rear_covered = rear_coverage(analyze_geometry(board))
     if plan.repeat and plan.waves[-1].wave == 20 and plan.waves[0].wave == 1:
         report.transition_cs = p.ROUND_TRANSITION_CS
     _resources(plan, report, cobs)
@@ -433,6 +446,7 @@ def check_plan(plan: WavePlan) -> PlanReport:
         groups.setdefault(wave.wavelength, [])
         lines = fronts.copy()
         for t, ops in groups.items():
+            report._ops[wave.wave, t] = tuple(ops)
             events = [op.op for op in ops]
             if t == wave.wavelength:
                 events.append("end")
