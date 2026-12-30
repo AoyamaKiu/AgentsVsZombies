@@ -17,7 +17,7 @@ avz-agent check-plan plan.json --lineup CODE
 
 可选校验参数：
 
-- `--pressure <auto|nominal|GG|0G|00>`：选择波长双端推导情景（默认 `auto`，同时探测轻压提前刷新与超时延后；`nominal` 将省略的 `len_min`/`len_max` 固定为标称波长；`GG`/`0G`/`00` 按有无红白眼调整压力情景）。
+- `--pressure <auto|nominal|GG|0G|00>`：选择波长双端推导情景（默认 `auto`，同时探测轻压提前刷新与超时延后；`nominal` 将省略的 `len_min`/`len_max` 固定为标称波长；`GG`/`0G`/`00` 按有无红白眼调整压力情景）。当 `--pressure 00` 且波次包含 `zomboni` 时，自动计算无巨人冰车清除上界并附加至短波告警与报告波次对象（详见下文「无巨人冰车清除上界」）。
 - `--jitter-cs <N>`：非负整数（默认 `0`），探测各操作在 `t - N`、`t + N` 与相邻资源复用压缩 `2N` 下的稳健性，名义通过但偏移失守时提示 P1 `FRAGILE_TIMING`。
 
 `--chunks` 和 `--detail` 默认展示全部波次。单用 `--waves` 自动展示血量块。选择器沿用轨道波头语法，可省略开头的 `w`，如 `4-8`、`w4~8`、`1~8,11~18`、`1%4`。重复波、计划外波号或非法选择器返回 2。
@@ -36,6 +36,47 @@ avz-agent check-plan plan.json --lineup CODE
 - 「命中与风险」标出全覆、`partial`、`miss`、触砸炮线、高度、破土埋深与收尾余血。炸点按同一时刻首次出现的顺序从 `#1` 编号，相同炸点共用编号。纯波末快照只在有跨波巨人、小鬼、触线或收尾记录时展开。
 
 默认按静态后场审计过滤矿工和已落地小鬼。矿工要求后场无暴露格，小鬼要求前四列均可清理且落点区无裸露格或二列盲点。快照标题列出已滤种类、行和总条数。空中小鬼始终保留。使用 `--no-filter` 可查看全部推演条目。
+
+## 专项风险校验规则
+
+除常规炮卡冷却、波长双端与覆盖率检查外，`check-plan` 在离线推演中内置四项针对边界失效模式的专项规则，对应 `compiler/physics.py` 与 `compiler/checker.py` 中的精确解析模型。
+
+![check-plan 四项新增推演规则图解](assets/check-plan-new-rules.svg)
+
+### 投鬼啃穿窗口（IMP_EAT_WINDOW）
+
+对应实现为 `physics.imp_eat_windows` 与 `checker._imp_risks`。巨人低于半血且存活、仍持小鬼且 `max(parent) > 400 px` 时，检查器对每条可能抛物线独立求解 `throw_cs → landing_cs → contact_cs → breach_cs` 时间链，不混合不同轨迹的横坐标与高度。
+
+- 若该行小鬼已被静态后场审计标记为全覆盖，跳过该行检查。
+- 空中阶段继承母体剩余减速计时（`mChilledCounter`），但不冻结、不减速落地后的地面行走帧。
+- 落地后沿 `_targets(board, row)` 寻找首个可达植物，按 `4 HP / 4 cs`（减速 `8 cs`）累计啃穿时刻 `breach_cs`，安全窗定义为 `safe_window_cs = breach_cs - throw_cs`。
+- 仅将全覆盖（`full`）命中视作有效清除；若不存在 `clear <= breach_cs` 的后续爆炸，报 P1 `IMP_EAT_WINDOW`，并在告警详情中记录 `plant`、`col`、`throw_cs`、`landing_cs`、`contact_cs`、`breach_cs`、`safe_window_cs`、`next_clear_cs`、`gap_cs` 与 `overdue_cs`。
+
+### 矿工穿地左界（DIGGER_TUNNEL_LEFT_MISS）
+
+对应实现为 `physics.digger_tunnel_boundary` 与 `checker._digger_risks`。仅当波次含 `digger`、`t >= 0` 且快端边界 `x_left >= 10`（处于地下穿行 `State = 32`）时执行校验；该阶段免疫冰冻与减速。
+
+- 仅校验未列入静态后场审计覆盖、且尚未被前序全覆盖炸点清除的陆路行。
+- 单个炸点的水平命中 `mX` 区间为 `hit_x = [cx - gap - ox - width, cx + gap - ox]`，若 `limit = int(left) + ox + width + gap < cx`，说明矿工左界已越出爆心覆盖左端，缺口为 `miss_px = cx - limit`。
+- 同一生效时刻的多门炮（或灰烬）先取 `hit_x` 区间并集：只有并集完整覆盖 `[lo, hi]` 时，才从后续时刻移除该行；若仅保住左界，则只抑制当前齐射的漏炸告警。辣椒直接视作整行清除。
+- 对未覆盖的漏界炸点报 P1 `DIGGER_TUNNEL_LEFT_MISS`，记录 `digger_left_x`、`max_cx`、`max_col`、`left_margin_px` 与 `miss_px`。
+
+### 存冰精确赤字调度（STORED_ICE_DEFICIT）
+
+对应实现为 `physics.stored_ice_schedule` 与 `checker._ice_stock`。系统以开局睡眠寒冰菇（`0x0E`）数量加上计划顶层 `temp_ice` 作为初始库存 `stock`，并扣除唤醒格中已占用的位置计算开局空位 `empty_slots`。
+
+- 每张冰卡在 `[plant, plant + 5000)` 期间占用冷却槽（`ICE_CD = 5000 cs`），现种冰 `direct_uses` 与已排补冰共同形成禁区；候选就绪时刻 `ready_cs` 落入 `slots` 次占用的重叠禁区时，顺延至最早释放时刻 `first + 5000`。
+- 若无任何声明空位，首次需要补货的唤醒只能等到自身生效时刻后腾格，必然晚于 `needed_by_cs = hit_cs - 298`（`COFFEE_LEAD = 199 + 100 - 1 = 298 cs`）。
+- 任意一次补货出现 `deficit_cs = max(0, ready_cs - needed_by_cs) > 0` 时，报 P1 `STORED_ICE_DEFICIT` 并停止重复报警；若名义轮通过但循环计划不满足稳态速率不等式 `(demand + len(direct)) * 5000 <= slots * period`，同样报 P1 `STORED_ICE_DEFICIT` 并给出所需最小周期。
+- 双冰卡开局满位、`w1` 至 `w3` 未用冰且后续依赖补货时，另报 P2 `ICE_STOCK_IDLE`。
+
+### 无巨人冰车清除上界
+
+对应实现为 `physics.zomboni_crush_time`、`physics.zomboni_wave_upper_bound` 与 `checker._crush_limits`。仅在 `--pressure 00` 模式下启用，用于量化无巨人情景中冰车无阻碍直冲防线的最早触线时间。
+
+- 冰车从该波最速出生点 `spawn("zomboni", wave)[0]`（第 1、10 波均为 `800`）出发：`x > 700` 段按 `0.25 px/cs` 匀速，`700` 至 `400` 段按 `x' = 0.9995x + 0.1` 指数减速，`x <= 400` 段按 `0.10 px/cs` 匀速推进。
+- 对各陆路行调用 `_targets(board, row, crush=True)` 跳过冰车不会碾压的瞬发植物与唤醒态寒冰菇/毁灭菇，取首个阻挡目标的 `contact_x`，二分求解首个满足 `int(_zomboni(x, t)) + 10 <= contact_x` 的整数时刻 `upper_bound_cs`。
+- 波次级 `zomboni_upper_bound_cs` 取各陆路行最小值；`_crush_limits` 将 `zomboni_wave`、`zomboni_rows` 与 `zomboni_upper_bound_cs` 写入波次结果，并自动附加到对应的 `EARLY_REFRESH_*` 短波告警消息与 JSON 对象中（跨波复用类告警可回溯上一波的短波冰车上界）。
 
 ## 原生 AvZ2 骨架生成
 
@@ -129,7 +170,9 @@ PP 550 @ 25 8.2  # 第 2、5 行各一炮
 - `cob_timeline` 按全局发射时间排列，`ready_cs` 从发射起算，另附 `flight_cs` 区间与短波复验 `pessimistic_margin_cs`。轮内或片段冷却不足报 P0 `COB_CD`；完整轮跨 `w20 -> w1` 冷却不足单列 P0 `COB_CD_WRAP`，并给出可闭环的最小终波时长 `min_w20_len_cs`。屋顶按效果顺序预留炮并展开全部轮换相位；陆路安全窗另扣 `0..3 cs` 空行延迟。参见[轨道理论 §3](knowledge/03-orbit-and-rhythm-theory.md)与[IR 算法白皮书](algorithms/ir-and-envelope.md)。
 - `duration_cs` 只累计标称波长；每波另给出 `[min_len, max_len]`。左端短波触发冷却不足或操作跨波时，分别报 P1 `EARLY_REFRESH_COB_CD`、`EARLY_REFRESH_CARD_CD`、`EARLY_REFRESH_STORED_ICE_DEFICIT` 与 `EARLY_REFRESH_OVERRUN`；右端长波累积跨波触线时报 P1 `LATE_REFRESH_SMASH_LINE`。炮与卡每跨一次完整的 w20 到下轮 w1，另加 `transition_cs = 599`（依据 `GameConstants.h:L41`、`Board.cpp:L1233-1235,5461,5486`）。
 - `card_ledger` 同样按实际时刻与槽数闭合，并附 `pessimistic_margin_cs`。白昼冰核按 `298..299 cs` 提前量计咖啡与现种卡，夜间及樱辣按 `100 cs`。指定坐标时为空水格、屋顶格补算首次载体。阳光不含自然收入、运行时修补和存冰补货。
-- 存冰以开局睡眠寒冰菇（`0x0E`）加 `temp_ice` 为初始库存，结合现种冰用卡预留区间与 `slots.ice`（每卡 `5000 cs` 冷却，`Plant.cpp:L39`）估算最快补货。双冰开局满位、w1 至 w3 未用冰且后续依赖补货时提示 P2 `ICE_STOCK_IDLE`；供不应求或稳态速率超限时报 P1 `STORED_ICE_DEFICIT`。
+- 存冰以开局睡眠寒冰菇（`0x0E`）加 `temp_ice` 为初始库存，结合现种冰用卡预留区间与 `slots.ice`（每卡 `5000 cs` 冷却，`Plant.cpp:L39`）估算最快补货，逐次输出 `waves[].ice_schedule`（含 `wake_index`、`hit_cs`、`needed_by_cs`、`ready_cs`、`margin_cs`、`deficit_cs`、`empty_slots`、`idle_card_slots`）。双冰开局满位、w1 至 w3 未用冰且后续依赖补货时提示 P2 `ICE_STOCK_IDLE`；供不应求或稳态速率超限时报 P1 `STORED_ICE_DEFICIT`（短波复验失守时报 P1 `EARLY_REFRESH_STORED_ICE_DEFICIT`）。
+- `--pressure 00` 且波次含 `zomboni` 时，报告波次对象附加 `zomboni_wave`、`zomboni_rows`（每行 `row`、`col`、`plant`、`contact_x`、`upper_bound_cs`）与 `zomboni_upper_bound_cs`；对应 `EARLY_REFRESH_*` 告警同步附加相同字段。
+- 风险审计在既有炸点覆盖率检查之外，独立输出 P1 `IMP_EAT_WINDOW`（逐条抛物线投鬼啃穿窗口与超时 `overdue_cs`）与 P1 `DIGGER_TUNNEL_LEFT_MISS`（`State = 32` 地下矿工左界漏出像素 `miss_px` 与安全列 `max_col`）；详见「专项风险校验规则」。
 - `waves[].windows` 给出各核心操作的双边安全窗 `[t_min, t_max]` 及左右余量 `left_margin_cs` / `right_margin_cs`；原生延迟超窗报 P1 `ACTIVATION_DELAY`，启用 `--jitter-cs` 时对两端及 `2N` 复用余量不足者报 P1 `FRAGILE_TIMING`。
 
 ### 坐标与命中

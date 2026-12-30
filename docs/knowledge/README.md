@@ -51,6 +51,8 @@
 | 分场地模板、双冰多分支与 `PE10` 配方 | [05-tactics-to-avz2-cookbook.md](./05-tactics-to-avz2-cookbook.md) | `05` §2.4、§2.6、§2.10、§2.11、§2.12、§2.14、§2.15 | 空炸偏移、核坑轮转、`DE`/`NE`/`FE`/`RE`/`ME` 模板与实测经验 |
 | `23` 套经典阵型剖析、超多炮与改版核验 | [lineups/README.md](./lineups/README.md) | `lineups/01` §1、`lineups/02` §2、`lineups/03` §3、`lineups/04` §1、`lineups/05` §1、`lineups/06` §1 | 入门三阵、十八/二十四炮、核代十炮、泳池八阵、陆地四阵与特化五阵 |
 | 四向术语、`.pvzt` 词法隔离与 `AvZ2` 符号 | [00-glossary.md](./00-glossary.md) | 词典分节（无数字编号） | 「符号覆盖与词法隔离」「植物实体四向对照」「僵尸实体四向对照」 |
+| 离线查表、计算、文档行号与脚本模板 | [../cli-query-guide.md](../cli-query-guide.md) | 独立手册 | `brief`/`help`、`ref`、`calc`、`avz` 命令与单一数据源说明 |
+| 无人值守 `C++20` 原语与常驻控制器 | [../avz-auto-guide.md](../avz-auto-guide.md) | 独立手册 | `<avz_auto/...>` 六组原语职责、配置项与使用约束 |
 
 ## 跨文档主题交叉索引
 

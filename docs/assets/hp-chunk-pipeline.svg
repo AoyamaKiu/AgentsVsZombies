@@ -1,0 +1,161 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 560" width="920" height="560" role="img" aria-label="双态血量块聚类、排除安全阀与行号守恒流水线">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="918" height="558" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <g font-family="system-ui, -apple-system, 'Microsoft YaHei', 'PingFang SC', sans-serif">
+    <!-- Title -->
+    <text x="28" y="36" font-size="18" font-weight="700" fill="#0F172A">双态血量块聚类、排除安全阀与行号守恒流水线</text>
+    <text x="28" y="56" font-size="12" fill="#64748B">真机 13 元组单路横轴切团、离线推演同阈值折叠及战报至血量块两段式行号断言</text>
+
+    <!-- TOP PANEL: Runtime 1D axis illustration -->
+    <rect x="24" y="72" width="872" height="224" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="44" y="94" font-size="13" font-weight="700" fill="#0F172A">一、真机实测态：单路横轴聚类、安全阀与漏炸判定示意</text>
+    <rect x="440" y="79" width="436" height="22" rx="4" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1"/>
+    <text x="658" y="94" font-size="10" fill="#2563EB" text-anchor="middle">输入：13 元组存活数组（32 位代次 ID；eff_hp = hp + one_hp；two_hp 独立统计）</text>
+
+    <!-- 80 px Safety Valve region -->
+    <rect x="86" y="114" width="112" height="122" rx="4" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.2" stroke-dasharray="4 2"/>
+    <line x1="86" y1="110" x2="86" y2="240" stroke="#D97706" stroke-width="2"/>
+    <text x="64" y="168" font-size="10" font-weight="700" fill="#B45309" text-anchor="middle">固定核心</text>
+    <text x="64" y="182" font-size="10" font-weight="700" fill="#B45309" text-anchor="middle">右缘</text>
+    <text x="142" y="130" font-size="10" font-weight="700" fill="#B45309" text-anchor="middle">80 px 安全阀</text>
+    <text x="142" y="144" font-size="9.5" fill="#92400E" text-anchor="middle">啃食 / 贴脸禁排除</text>
+
+    <!-- Horizontal x-axis -->
+    <line x1="86" y1="204" x2="868" y2="204" stroke="#64748B" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="864" y="220" font-size="9.5" fill="#64748B" text-anchor="end">横坐标 x (px)</text>
+
+    <!-- Dying head inside safety valve -->
+    <circle cx="128" cy="204" r="6" fill="#FEF2F2" stroke="#D97706" stroke-width="1.8"/>
+    <circle cx="152" cy="204" r="6" fill="#FEF2F2" stroke="#D97706" stroke-width="1.8"/>
+    <text x="142" y="184" font-size="10" font-weight="600" fill="#B45309" text-anchor="middle">濒死排头 ×2</text>
+    <text x="142" y="226" font-size="9.5" fill="#92400E" text-anchor="middle">&lt;4 只 / ≤35% / 预算</text>
+
+    <!-- Gap 1 (> 120 px) -->
+    <line x1="202" y1="204" x2="302" y2="204" stroke="#0D9488" stroke-width="1.3" stroke-dasharray="3 2" marker-start="url(#arrow-teal)" marker-end="url(#arrow-teal)"/>
+    <rect x="210" y="180" width="84" height="18" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+    <text x="252" y="193" font-size="9.5" font-weight="600" fill="#0D9488" text-anchor="middle">&gt; 120 px 切团</text>
+
+    <!-- Main cluster + Outlier cluster -->
+    <rect x="308" y="114" width="236" height="122" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="426" y="129" font-size="10" font-weight="700" fill="#0F172A" text-anchor="middle">空间团（红眼巨人示例）</text>
+
+    <!-- Outlier high-HP dot -->
+    <circle cx="382" cy="148" r="7.5" fill="#FEF2F2" stroke="#DC2626" stroke-width="2"/>
+    <text x="396" y="152" font-size="10.5" font-weight="700" fill="#DC2626">离群 ×1（6,000 HP）</text>
+    <text x="396" y="166" font-size="9.5" fill="#DC2626">疑似漏炸（find_outliers）</text>
+
+    <!-- HP split bracket -->
+    <line x1="336" y1="148" x2="336" y2="204" stroke="#2563EB" stroke-width="1.4" marker-start="url(#arrow-blue)" marker-end="url(#arrow-blue)"/>
+    <rect x="313" y="168" width="46" height="16" rx="3" fill="#F8FAFC"/>
+    <text x="336" y="180" font-size="9" font-weight="600" fill="#2563EB" text-anchor="middle">ΔHP=1800</text>
+    <text x="426" y="226" font-size="9.5" fill="#2563EB" text-anchor="middle">容差 max(200, 15%)=900</text>
+
+    <!-- Main force dots -->
+    <g fill="#EFF6FF" stroke="#2563EB" stroke-width="1.6">
+      <circle cx="386" cy="204" r="6"/>
+      <circle cx="412" cy="204" r="6"/>
+      <circle cx="438" cy="204" r="6"/>
+      <circle cx="464" cy="204" r="6"/>
+      <circle cx="490" cy="204" r="6"/>
+    </g>
+    <text x="438" y="191" font-size="10" font-weight="600" fill="#2563EB" text-anchor="middle">主力 ×5（4,200 HP）</text>
+
+    <!-- Gap 2 (> 120 px) -->
+    <line x1="548" y1="204" x2="648" y2="204" stroke="#0D9488" stroke-width="1.3" stroke-dasharray="3 2" marker-start="url(#arrow-teal)" marker-end="url(#arrow-teal)"/>
+    <rect x="556" y="180" width="84" height="18" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+    <text x="598" y="193" font-size="9.5" font-weight="600" fill="#0D9488" text-anchor="middle">&gt; 120 px 切团</text>
+
+    <!-- Excluded fodder dots -->
+    <rect x="652" y="114" width="214" height="122" rx="6" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1" stroke-dasharray="4 2"/>
+    <text x="759" y="131" font-size="10" font-weight="700" fill="#475569" text-anchor="middle">四层排除法则</text>
+    <text x="759" y="147" font-size="9.5" fill="#64748B" text-anchor="middle">手动 / 高密度默认 / 后场自动 / 火力区</text>
+    <g fill="#E2E8F0" stroke="#64748B" stroke-width="1.2" stroke-dasharray="2 1">
+      <circle cx="694" cy="204" r="5.5"/>
+      <circle cx="722" cy="204" r="5.5"/>
+      <circle cx="750" cy="204" r="5.5"/>
+      <circle cx="778" cy="204" r="5.5"/>
+      <circle cx="806" cy="204" r="5.5"/>
+      <circle cx="834" cy="204" r="5.5"/>
+    </g>
+    <text x="759" y="189" font-size="9.5" fill="#475569" text-anchor="middle">杂兵 / 可清矿工 / 炮灰</text>
+    <text x="759" y="226" font-size="9.5" fill="#64748B" text-anchor="middle">仅隐藏展示，计入排除账本</text>
+
+    <!-- Conservation bar -->
+    <rect x="44" y="250" width="832" height="34" rx="6" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+    <text x="460" y="271" font-size="11" font-weight="600" fill="#0F766E" text-anchor="middle">人数守恒：展示块总数 + 排除总数 = raw_count ｜ 跨帧原群：sum(count) = len(old) 且 sum(hp_loss) = ΣΔhp</text>
+
+    <!-- MIDDLE PANEL: Analytical HP Chunk Folding -->
+    <rect x="24" y="310" width="872" height="100" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="44" y="332" font-size="13" font-weight="700" fill="#0F172A">二、离线推演态（compiler/chunks.py）：共享尺度与三层无损折叠</text>
+
+    <rect x="44" y="344" width="166" height="52" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="127" y="366" font-size="11" font-weight="600" fill="#0F172A" text-anchor="middle">推演包络快照</text>
+    <text x="127" y="383" font-size="9.5" fill="#64748B" text-anchor="middle">check-plan 区间与命中</text>
+
+    <line x1="210" y1="370" x2="244" y2="370" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+    <rect x="246" y="344" width="196" height="52" rx="6" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.2"/>
+    <text x="344" y="366" font-size="11" font-weight="700" fill="#0D9488" text-anchor="middle">共用阈值与后场过滤</text>
+    <text x="344" y="383" font-size="9.5" fill="#475569" text-anchor="middle">_MAX_GAP=120 · hp_tolerance</text>
+
+    <line x1="442" y1="370" x2="476" y2="370" stroke="#2563EB" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
+
+    <rect x="478" y="344" width="190" height="52" rx="6" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/>
+    <text x="573" y="366" font-size="11" font-weight="700" fill="#2563EB" text-anchor="middle">锚点分层 + 二次切带</text>
+    <text x="573" y="383" font-size="9.5" fill="#475569" text-anchor="middle">按层首比较，防桥梁断裂</text>
+
+    <line x1="668" y1="370" x2="700" y2="370" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+    <rect x="702" y="344" width="174" height="52" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.2"/>
+    <text x="789" y="366" font-size="11" font-weight="700" fill="#B45309" text-anchor="middle">三层无损折叠</text>
+    <text x="789" y="383" font-size="9.5" fill="#92400E" text-anchor="middle">对称行 / 同构波 / 跨波触线</text>
+
+    <!-- BOTTOM PANEL: Reports & Line-number conservation -->
+    <rect x="24" y="424" width="872" height="120" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="44" y="446" font-size="13" font-weight="700" fill="#0F172A">三、复盘联动产出与战报至血量块两段式行号守恒索引（report.py）</text>
+
+    <!-- Left 3 source badges -->
+    <rect x="44" y="458" width="232" height="22" rx="4" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1"/>
+    <text x="160" y="473" font-size="10.5" font-weight="600" fill="#2563EB" text-anchor="middle">双守恒账本与跨帧 transitions</text>
+
+    <rect x="44" y="485" width="232" height="22" rx="4" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1"/>
+    <text x="160" y="500" font-size="10.5" font-weight="600" fill="#B45309" text-anchor="middle">异常短波检测（_detect_short_waves）</text>
+
+    <rect x="44" y="512" width="232" height="22" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+    <text x="160" y="527" font-size="10.5" font-weight="600" fill="#0D9488" text-anchor="middle">事故前 3 帧轨迹（_build_trajectory）</text>
+
+    <!-- Arrows to battle_report.md -->
+    <path d="M 276 469 L 302 469 L 302 486 L 320 486" fill="none" stroke="#475569" stroke-width="1.3" marker-end="url(#arrow)"/>
+    <line x1="276" y1="496" x2="320" y2="496" stroke="#475569" stroke-width="1.3" marker-end="url(#arrow)"/>
+    <path d="M 276 523 L 302 523 L 302 506 L 320 506" fill="none" stroke="#475569" stroke-width="1.3" marker-end="url(#arrow)"/>
+
+    <!-- battle_report.md box -->
+    <rect x="322" y="460" width="204" height="72" rx="7" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.4"/>
+    <text x="424" y="481" font-size="12" font-weight="700" fill="#2563EB" text-anchor="middle">battle_report.md</text>
+    <text x="424" y="500" font-size="10" fill="#475569" text-anchor="middle">预留索引行测算 offset</text>
+    <text x="424" y="518" font-size="10" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1E40AF" text-anchor="middle">L{offset+start}-L{offset+end}</text>
+
+    <!-- Arrow with assertion badge -->
+    <line x1="526" y1="496" x2="588" y2="496" stroke="#0D9488" stroke-width="1.8" marker-end="url(#arrow-teal)"/>
+    <text x="557" y="486" font-size="9.5" font-weight="700" fill="#0D9488" text-anchor="middle">三重断言</text>
+
+    <!-- hp_chunks.md box -->
+    <rect x="590" y="460" width="286" height="72" rx="7" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.4"/>
+    <text x="733" y="479" font-size="12" font-weight="700" fill="#0D9488" text-anchor="middle">hp_chunks.md（逐检查点明细）</text>
+    <text x="606" y="497" font-size="9.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#0F766E">1) len(hp_lines) == offset + len(details)</text>
+    <text x="606" y="511" font-size="9.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#0F766E">2) 1 &lt;= start &lt;= end &lt;= len(hp_lines)</text>
+    <text x="606" y="525" font-size="9.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#0F766E">3) hp_lines[start - 1].startswith("### ")</text>
+  </g>
+</svg>

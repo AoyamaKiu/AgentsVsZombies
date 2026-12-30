@@ -1,0 +1,249 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 540" width="920" height="540" role="img" aria-label="静态阵型体检棋盘分区与下游复用管线">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#D97706"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="918" height="538" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <g font-family="system-ui, -apple-system, 'Microsoft YaHei', 'PingFang SC', sans-serif">
+    <!-- Title -->
+    <text x="28" y="36" font-size="18" font-weight="700" fill="#0F172A">静态阵型体检棋盘分区与下游复用管线</text>
+    <text x="28" y="56" font-size="12" fill="#64748B">6×9 场地空间分区示意（非特定实阵）与零游戏启动的静态体检数据流</text>
+
+    <!-- Upper Panel: Board schematic + Legend -->
+    <rect x="24" y="72" width="872" height="276" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="44" y="94" font-size="13" font-weight="700" fill="#0F172A">一、6×9 棋盘分区叠加示意（五档蹦极保护、后场清理区、NE 墓碑审计区）</text>
+
+    <!-- Column labels (cx = 62 + col*58 - 29) -->
+    <g font-size="11" font-weight="600" fill="#64748B" text-anchor="middle">
+      <text x="91" y="114">1</text>
+      <text x="149" y="114">2</text>
+      <text x="207" y="114">3</text>
+      <text x="265" y="114">4</text>
+      <text x="323" y="114">5</text>
+      <text x="381" y="114">6</text>
+      <text x="439" y="114">7</text>
+      <text x="497" y="114">8</text>
+      <text x="555" y="114">9</text>
+    </g>
+
+    <!-- Row labels -->
+    <g font-size="11" font-weight="600" fill="#64748B" text-anchor="end">
+      <text x="52" y="140">1</text>
+      <text x="52" y="172">2</text>
+      <text x="52" y="204">3 水</text>
+      <text x="52" y="236">4 水</text>
+      <text x="52" y="268">5</text>
+      <text x="52" y="300">6</text>
+    </g>
+
+    <!-- Grid cells: x = 62 + (c-1)*58, y = 120 + (r-1)*32, w = 54, h = 28 -->
+    <!-- Row 1 -->
+    <rect x="64" y="122" width="54" height="28" rx="4" fill="#DBEAFE" stroke="#60A5FA" stroke-width="1"/>
+    <text x="91" y="140" font-size="10.5" font-weight="600" fill="#1E40AF" text-anchor="middle">冰杀</text>
+    <rect x="122" y="122" width="54" height="28" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+    <text x="149" y="140" font-size="10.5" fill="#0D9488" text-anchor="middle">伞护</text>
+    <rect x="180" y="122" width="54" height="28" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+    <text x="207" y="140" font-size="10.5" fill="#0D9488" text-anchor="middle">伞护</text>
+    <rect x="238" y="122" width="54" height="28" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+    <text x="265" y="140" font-size="10.5" fill="#0D9488" text-anchor="middle">伞护</text>
+    <rect x="296" y="122" width="112" height="28" rx="4" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.3"/>
+    <text x="352" y="140" font-size="10.5" font-weight="700" fill="#2563EB" text-anchor="middle">玉米炮（双格免疫）</text>
+    <rect x="412" y="122" width="54" height="28" rx="4" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.1"/>
+    <text x="439" y="140" font-size="10.5" font-weight="600" fill="#B45309" text-anchor="middle">产阳</text>
+    <rect x="470" y="122" width="54" height="28" rx="4" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.2"/>
+    <text x="497" y="140" font-size="10.5" font-weight="700" fill="#DC2626" text-anchor="middle">盲区</text>
+    <rect x="528" y="122" width="54" height="28" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="0.9"/>
+    <text x="555" y="140" font-size="10" fill="#94A3B8" text-anchor="middle">空</text>
+
+    <!-- Row 2 -->
+    <rect x="64" y="154" width="54" height="28" rx="4" fill="#DBEAFE" stroke="#60A5FA" stroke-width="1"/>
+    <text x="91" y="172" font-size="10.5" font-weight="600" fill="#1E40AF" text-anchor="middle">冰杀</text>
+    <rect x="122" y="154" width="54" height="28" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+    <text x="149" y="172" font-size="10.5" fill="#0D9488" text-anchor="middle">伞护</text>
+    <rect x="180" y="154" width="54" height="28" rx="4" fill="#CCFBF1" stroke="#0D9488" stroke-width="1.5"/>
+    <text x="207" y="172" font-size="10.5" font-weight="700" fill="#0F766E" text-anchor="middle">保护伞</text>
+    <rect x="238" y="154" width="54" height="28" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+    <text x="265" y="172" font-size="10.5" fill="#0D9488" text-anchor="middle">伞护</text>
+    <rect x="296" y="154" width="112" height="28" rx="4" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.3"/>
+    <text x="352" y="172" font-size="10.5" font-weight="700" fill="#2563EB" text-anchor="middle">玉米炮（双格免疫）</text>
+    <rect x="412" y="154" width="54" height="28" rx="4" fill="#DBEAFE" stroke="#60A5FA" stroke-width="1"/>
+    <text x="439" y="172" font-size="10.5" font-weight="600" fill="#1E40AF" text-anchor="middle">冰杀</text>
+    <rect x="470" y="154" width="54" height="28" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="0.9"/>
+    <text x="497" y="172" font-size="10" fill="#94A3B8" text-anchor="middle">空</text>
+    <rect x="528" y="154" width="54" height="28" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="0.9"/>
+    <text x="555" y="172" font-size="10" fill="#94A3B8" text-anchor="middle">空</text>
+
+    <!-- Row 3 (Water) -->
+    <rect x="64" y="186" width="54" height="28" rx="4" fill="#DBEAFE" stroke="#60A5FA" stroke-width="1"/>
+    <text x="91" y="204" font-size="10.5" font-weight="600" fill="#1E40AF" text-anchor="middle">冰杀</text>
+    <rect x="122" y="186" width="54" height="28" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+    <text x="149" y="204" font-size="10.5" fill="#0D9488" text-anchor="middle">伞护</text>
+    <rect x="180" y="186" width="54" height="28" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+    <text x="207" y="204" font-size="10.5" fill="#0D9488" text-anchor="middle">伞护</text>
+    <rect x="238" y="186" width="54" height="28" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+    <text x="265" y="204" font-size="10.5" fill="#0D9488" text-anchor="middle">伞护</text>
+    <rect x="296" y="186" width="112" height="28" rx="4" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.3"/>
+    <text x="352" y="204" font-size="10.5" font-weight="700" fill="#2563EB" text-anchor="middle">玉米炮（双格免疫）</text>
+    <rect x="412" y="186" width="54" height="28" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="0.9"/>
+    <text x="439" y="204" font-size="10" fill="#94A3B8" text-anchor="middle">空</text>
+    <rect x="470" y="186" width="54" height="28" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="0.9"/>
+    <text x="497" y="204" font-size="10" fill="#94A3B8" text-anchor="middle">空</text>
+    <rect x="528" y="186" width="54" height="28" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="0.9"/>
+    <text x="555" y="204" font-size="10" fill="#94A3B8" text-anchor="middle">空</text>
+
+    <!-- Row 4 (Water) -->
+    <rect x="64" y="218" width="54" height="28" rx="4" fill="#DBEAFE" stroke="#60A5FA" stroke-width="1"/>
+    <text x="91" y="236" font-size="10.5" font-weight="600" fill="#1E40AF" text-anchor="middle">冰杀</text>
+    <rect x="122" y="218" width="54" height="28" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+    <text x="149" y="236" font-size="10.5" fill="#0D9488" text-anchor="middle">伞护</text>
+    <rect x="180" y="218" width="54" height="28" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+    <text x="207" y="236" font-size="10.5" fill="#0D9488" text-anchor="middle">伞护</text>
+    <rect x="238" y="218" width="54" height="28" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+    <text x="265" y="236" font-size="10.5" fill="#0D9488" text-anchor="middle">伞护</text>
+    <rect x="296" y="218" width="54" height="28" rx="4" fill="#DBEAFE" stroke="#60A5FA" stroke-width="1"/>
+    <text x="323" y="236" font-size="10.5" font-weight="600" fill="#1E40AF" text-anchor="middle">冰杀</text>
+    <rect x="354" y="218" width="54" height="28" rx="4" fill="#DBEAFE" stroke="#60A5FA" stroke-width="1"/>
+    <text x="381" y="236" font-size="10.5" font-weight="600" fill="#1E40AF" text-anchor="middle">冰杀</text>
+    <rect x="412" y="218" width="54" height="28" rx="4" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.1"/>
+    <text x="439" y="236" font-size="10.5" font-weight="600" fill="#B45309" text-anchor="middle">产阳</text>
+    <rect x="470" y="218" width="54" height="28" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="0.9"/>
+    <text x="497" y="236" font-size="10" fill="#94A3B8" text-anchor="middle">空</text>
+    <rect x="528" y="218" width="54" height="28" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="0.9"/>
+    <text x="555" y="236" font-size="10" fill="#94A3B8" text-anchor="middle">空</text>
+
+    <!-- Row 5 -->
+    <rect x="64" y="250" width="54" height="28" rx="4" fill="#DBEAFE" stroke="#60A5FA" stroke-width="1"/>
+    <text x="91" y="268" font-size="10.5" font-weight="600" fill="#1E40AF" text-anchor="middle">冰杀</text>
+    <rect x="122" y="250" width="54" height="28" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+    <text x="149" y="268" font-size="10.5" fill="#0D9488" text-anchor="middle">伞护</text>
+    <rect x="180" y="250" width="54" height="28" rx="4" fill="#CCFBF1" stroke="#0D9488" stroke-width="1.5"/>
+    <text x="207" y="268" font-size="10.5" font-weight="700" fill="#0F766E" text-anchor="middle">保护伞</text>
+    <rect x="238" y="250" width="54" height="28" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+    <text x="265" y="268" font-size="10.5" fill="#0D9488" text-anchor="middle">伞护</text>
+    <rect x="296" y="250" width="112" height="28" rx="4" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.3"/>
+    <text x="352" y="268" font-size="10.5" font-weight="700" fill="#2563EB" text-anchor="middle">玉米炮（双格免疫）</text>
+    <rect x="412" y="250" width="54" height="28" rx="4" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.2"/>
+    <text x="439" y="268" font-size="10.5" font-weight="700" fill="#DC2626" text-anchor="middle">盲区</text>
+    <rect x="470" y="250" width="54" height="28" rx="4" fill="#E2E8F0" stroke="#94A3B8" stroke-width="1"/>
+    <text x="497" y="268" font-size="10" font-weight="600" fill="#475569" text-anchor="middle">NE墓碑</text>
+    <rect x="528" y="250" width="54" height="28" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="0.9"/>
+    <text x="555" y="268" font-size="10" fill="#94A3B8" text-anchor="middle">空</text>
+
+    <!-- Row 6 -->
+    <rect x="64" y="282" width="54" height="28" rx="4" fill="#DBEAFE" stroke="#60A5FA" stroke-width="1"/>
+    <text x="91" y="300" font-size="10.5" font-weight="600" fill="#1E40AF" text-anchor="middle">冰杀</text>
+    <rect x="122" y="282" width="54" height="28" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+    <text x="149" y="300" font-size="10.5" fill="#0D9488" text-anchor="middle">伞护</text>
+    <rect x="180" y="282" width="54" height="28" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+    <text x="207" y="300" font-size="10.5" fill="#0D9488" text-anchor="middle">伞护</text>
+    <rect x="238" y="282" width="54" height="28" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+    <text x="265" y="300" font-size="10.5" fill="#0D9488" text-anchor="middle">伞护</text>
+    <rect x="296" y="282" width="112" height="28" rx="4" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.3"/>
+    <text x="352" y="300" font-size="10.5" font-weight="700" fill="#2563EB" text-anchor="middle">玉米炮（双格免疫）</text>
+    <rect x="412" y="282" width="54" height="28" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="0.9"/>
+    <text x="439" y="300" font-size="10" fill="#94A3B8" text-anchor="middle">空</text>
+    <rect x="470" y="282" width="54" height="28" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="0.9"/>
+    <text x="497" y="300" font-size="10" fill="#94A3B8" text-anchor="middle">空</text>
+    <rect x="528" y="282" width="54" height="28" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="0.9"/>
+    <text x="555" y="300" font-size="10" fill="#94A3B8" text-anchor="middle">空</text>
+
+    <!-- Zone Dashed Frames -->
+    <rect x="61" y="119" width="233" height="194" rx="6" fill="none" stroke="#0D9488" stroke-width="1.8" stroke-dasharray="5 3"/>
+    <rect x="294" y="119" width="291" height="194" rx="6" fill="none" stroke="#D97706" stroke-width="1.8" stroke-dasharray="5 3"/>
+
+    <!-- Zone labels below grid -->
+    <rect x="62" y="318" width="230" height="21" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+    <text x="177" y="332" font-size="10.5" font-weight="600" fill="#0D9488" text-anchor="middle">1–4 列：后场小鬼清理（1–3 列兼矿工）</text>
+    <rect x="298" y="318" width="286" height="21" rx="4" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1"/>
+    <text x="441" y="332" font-size="10.5" font-weight="600" fill="#B45309" text-anchor="middle">5–9 列：NE 墓碑审计（W=100,000·空+占）</text>
+
+    <!-- Right Legend Card -->
+    <rect x="606" y="116" width="272" height="218" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="622" y="138" font-size="12" font-weight="700" fill="#0F172A">五档蹦极判定优先级（短路顺序）</text>
+
+    <rect x="622" y="150" width="22" height="16" rx="3" fill="#E2E8F0" stroke="#94A3B8" stroke-width="1"/>
+    <text x="652" y="162" font-size="11" fill="#475569">0. 不可选（墓碑 / 未醒吞噬者）</text>
+
+    <rect x="622" y="176" width="22" height="16" rx="3" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.2"/>
+    <text x="652" y="188" font-size="11" font-weight="600" fill="#2563EB">1. 炮位免疫（cob_immune，双格）</text>
+
+    <rect x="622" y="202" width="22" height="16" rx="3" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.2"/>
+    <text x="652" y="214" font-size="11" font-weight="600" fill="#0D9488">2. 3×3 伞护（umbrella_protected）</text>
+
+    <rect x="622" y="228" width="22" height="16" rx="3" fill="#DBEAFE" stroke="#60A5FA" stroke-width="1.2"/>
+    <text x="652" y="240" font-size="11" font-weight="600" fill="#1E40AF">3. 冰杀叠加（units &gt; 22.5 严格大于）</text>
+
+    <rect x="622" y="254" width="22" height="16" rx="3" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.2"/>
+    <text x="652" y="266" font-size="11" font-weight="600" fill="#B45309">4. 产阳掩护（sun_shielded）</text>
+
+    <rect x="622" y="280" width="22" height="16" rx="3" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.2"/>
+    <text x="652" y="292" font-size="11" font-weight="600" fill="#DC2626">5. 可偷盲区（区分主植物 / 辅助层）</text>
+
+    <line x1="622" y1="306" x2="862" y2="306" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="622" y="323" font-size="10" fill="#64748B">注：NE 墓碑数 &lt; 12 才生新碑；炮位免疫仍保留火力</text>
+
+    <!-- Lower Panel: Data Flow & Downstream Reuse -->
+    <rect x="24" y="362" width="872" height="156" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="44" y="384" font-size="13" font-weight="700" fill="#0F172A">二、端到端数据流、单一数据源上游与下游三层复用</text>
+
+    <!-- Inputs -->
+    <rect x="44" y="400" width="144" height="44" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="116" y="419" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="middle">RFC 1437 紧凑码</text>
+    <text x="116" y="435" font-size="10" fill="#64748B" text-anchor="middle">或旧版明文字符串</text>
+
+    <rect x="44" y="458" width="144" height="44" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.2"/>
+    <text x="116" y="477" font-size="11" font-weight="600" fill="#B45309" text-anchor="middle">agents_vs_zombies.data</text>
+    <text x="116" y="493" font-size="10" fill="#92400E" text-anchor="middle">plants / zombies / mechanics</text>
+
+    <!-- Parser -->
+    <rect x="224" y="400" width="148" height="44" rx="6" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/>
+    <text x="298" y="419" font-size="11.5" font-weight="700" fill="#2563EB" text-anchor="middle">parse_lineup</text>
+    <text x="298" y="435" font-size="10" fill="#475569" text-anchor="middle">Lineup 网格 · 往返守恒</text>
+
+    <!-- Analyzer modules -->
+    <rect x="408" y="396" width="194" height="46" rx="6" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.2"/>
+    <text x="505" y="415" font-size="11.5" font-weight="700" fill="#0D9488" text-anchor="middle">analyzer/geometry.py</text>
+    <text x="505" y="432" font-size="10" fill="#475569" text-anchor="middle">蹦极五档 / 后场审计 / NE 墓碑</text>
+
+    <rect x="408" y="456" width="194" height="46" rx="6" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/>
+    <text x="505" y="475" font-size="11.5" font-weight="700" fill="#2563EB" text-anchor="middle">analyzer/combat.py</text>
+    <text x="505" y="492" font-size="10" fill="#475569" text-anchor="middle">最坏初相 / 分段 profile / IO 矩阵</text>
+
+    <!-- Downstream boxes -->
+    <rect x="646" y="388" width="230" height="36" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="761" y="410" font-size="11" font-weight="600" fill="#0F172A" text-anchor="middle">analyze_lineup → CLI 体检报告</text>
+
+    <rect x="646" y="432" width="230" height="36" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.2"/>
+    <text x="761" y="454" font-size="11" font-weight="600" fill="#B45309" text-anchor="middle">compiler/checker.py（推演与收尾）</text>
+
+    <rect x="646" y="476" width="230" height="36" rx="6" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.2"/>
+    <text x="761" y="498" font-size="11" font-weight="600" fill="#0D9488" text-anchor="middle">diagnostics/filters.py（过滤与排头）</text>
+
+    <!-- Connectors -->
+    <line x1="188" y1="422" x2="222" y2="422" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <line x1="372" y1="418" x2="406" y2="418" stroke="#0D9488" stroke-width="1.5" marker-end="url(#arrow-teal)"/>
+    <path d="M 372 428 L 390 428 L 390 472 L 406 472" fill="none" stroke="#2563EB" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
+    <line x1="188" y1="484" x2="406" y2="484" stroke="#D97706" stroke-width="1.5" stroke-dasharray="4 2" marker-end="url(#arrow-amber)"/>
+    <text x="298" y="477" font-size="10" fill="#B45309" text-anchor="middle">单一数据源读取常量</text>
+
+    <!-- Analyzer -> Downstream -->
+    <line x1="602" y1="406" x2="644" y2="406" stroke="#475569" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <path d="M 602 420 L 624 420 L 624 446 L 644 446" fill="none" stroke="#D97706" stroke-width="1.4" marker-end="url(#arrow-amber)"/>
+    <path d="M 602 426 L 616 426 L 616 488 L 644 488" fill="none" stroke="#0D9488" stroke-width="1.4" marker-end="url(#arrow-teal)"/>
+    <path d="M 602 468 L 632 468 L 632 414 L 644 414" fill="none" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+    <path d="M 602 480 L 638 480 L 638 456 L 644 456" fill="none" stroke="#D97706" stroke-width="1.2" marker-end="url(#arrow-amber)"/>
+    <line x1="602" y1="496" x2="644" y2="496" stroke="#0D9488" stroke-width="1.4" marker-end="url(#arrow-teal)"/>
+  </g>
+</svg>

@@ -15,6 +15,13 @@
 | `harness/telemetry.{h,cpp}` | 双点观测、操作关联、固定阵型损伤、刷新与快照合并 |
 | `harness/incident.cpp` | 可选客户区抓拍与异步 BMP 写入 |
 | `injector/injector.cpp` | 32 位 `popcapgame1.exe`（PvZ `1.0.0.1051 EN`）DLL 注入与卸载工具 |
+| `ext/avz_auto/threat_query.hpp` | 零宏原语：六场景模型、出怪画像、威胁查询与炮冰统计 |
+| `ext/avz_auto/safe_plant.hpp` | 零宏原语：自动补载体种植、模仿者回退与类型受限铲除 |
+| `ext/avz_auto/smart_cleanup.hpp` | 零宏原语：波次级模型预测智能收尾协程 |
+| `ext/avz_auto/smart_fodder.hpp` | 零宏原语：常驻动态垫材控制器（`ATickRunner`） |
+| `ext/avz_auto/auto_repair.hpp` | 零宏原语：门控修补与冷却态残血玉米炮重建控制器 |
+| `ext/avz_auto/all.hpp` | 零宏原语统一聚合入口，顺序包含上述 5 个头文件 |
+| `ext/tests/` | 零宏原语无游戏离线测试桩（`avz.h`）、10 组用例（`offline.cpp`）与真实头预检（`real_headers.cpp`） |
 
 ## 编译与链接方式
 
@@ -28,11 +35,31 @@ i686-w64-mingw32-ar.exe rcs libagent_harness.a harness.o pvz_lineup_ops.o teleme
 # 2. 编译 32 位注入器 injector.exe
 i686-w64-mingw32-clang++.exe -m32 -std=c++20 -O2 -Wall -Wextra -municode -static injector.cpp -lkernel32 -luser32 -o injector.exe
 
-# 3. 链接业务脚本（必须使用 --whole-archive 保留静态钩子构造函数与 DllMain）
+# 3. 编译业务脚本（补齐 -I cpp/ext 以自动挂载 avz_auto 零宏原语头文件）
+i686-w64-mingw32-clang++.exe -m32 -std=c++20 -fexperimental-library -O2 -Wall -I<avz>/inc -Icpp/ext -c script.cpp -o script.o
+
+# 4. 链接业务脚本（必须使用 --whole-archive 保留静态钩子构造函数与 DllMain）
 i686-w64-mingw32-clang++.exe -shared -m32 -fexperimental-library -static-libgcc -static-libstdc++ \
   script.o -Wl,--whole-archive libagent_harness.a libavz.a -Wl,--no-whole-archive \
   -lgdi32 -luser32 -lkernel32 -ldbghelp -o run_session.dll
 ```
+
+`runtime/builder.py` 与 `runtime/script_check.py` 已默认传入 `-I cpp/ext`，策略脚本可直接 `#include <avz_auto/all.hpp>` 或按需包含单个子头。
+
+## 零宏策略原语库
+
+`ext/avz_auto/` 提供遵循 `GPL-3.0-only` 的零宏、仅头文件 `AvZ2` 策略原语，不维护全局共享状态，也不改动上游框架源码。
+
+![avz_auto 架构图](../docs/assets/avz-auto-architecture.svg)
+
+- **`threat_query.hpp`**：封装六大场景 `Field`、屋顶飞行查表、出怪档位画像（`k00`/`k0G`/`kG0`/`kGG`）及单帧 `QueryThreats`。
+- **`safe_plant.hpp`**：封装水路睡莲与屋顶花盆自动补种、香蒲空莲叶特判、模仿者回退及强制 `vector<int>` 铲除。
+- **`smart_cleanup.hpp`**：提供波次级 `SmartCleanup` 协程，内建在途炮弹预扣血、一维加权滑窗拆双炮与波次自动退场守卫。
+- **`smart_fodder.hpp`**：基于 `ATickRunner` 与 `APlant::Id()` 提供高危越线动态垫材与定时精准铲除。
+- **`auto_repair.hpp`**：提供阳光与威胁门控修补及装填态（`State 35/36`）残血玉米炮受控原地重建。
+- **`all.hpp`**：汇总引入全部 5 个头文件。
+
+完整参数表、六大场景口径、模型预测机制与最小示例详见 [avz_auto 零宏策略原语手册](../docs/avz-auto-guide.md)。
 
 ## 帧内遥测配置
 
@@ -128,13 +155,20 @@ i686-w64-mingw32-clang++.exe -shared -m32 -fexperimental-library -static-libgcc 
 
 按 `(round_index, snapshot_id)` 查找前后快照。每组首行携带 `pre_clock, post_clock, pre_zombies, post_zombies`，其余行只引用同一编号。缺帧用时钟 -1 和数组 null，空场用 []。生效事件以组内首个时钟为起点，在 `merge_window_cs` 内共用首次生效前 1 cs 与末次生效后 1 cs 的快照，设为 0 仅合并同帧。刷新、植物异常和探针另按同帧共用前后快照。日志与布置、截图事件不等待未来帧。
 
-## 离线帧测试
+## 离线测试
+
+### 脚手架离线帧测试
 
 `harness/tests/frames.cpp` 使用 AvZ 的真实结构访问器和合成内存，不启动游戏，覆盖双点观测、操作关联、快照合并、紫卡默认早停、南瓜壳与莲叶花盆过滤、脚本主动铲炮过滤、蹦极状态 `1/2` 判定、自定义 `fail_fast_cells`、跨轮滚动存档淘汰、空文件写盘保护与 `LoadRunConfig` 解析。用 Python `subprocess.run` 调用上述 i686 编译器，传入 `-std=c++20 -m32 -fexperimental-library -static -Wall -O2 -Icpp/harness/tests -I<avz>/inc cpp/harness/tests/frames.cpp cpp/harness/telemetry.cpp cpp/harness/incident.cpp -lgdi32 -luser32 -o <临时目录>/frames.exe` 后运行产物。测试专用头目录只用于此目标。生产构建由 `builder.py` 自动收集 `cpp/harness/` 顶层所有 `.cpp`。
 
+### 零宏原语离线测试与真实头预检
+
+- **行为级离线测试**：`ext/tests/offline.cpp` 配合 `ext/tests/avz.h` 桩头文件覆盖 `Scenes`、`Queries`、`CleanupGuards`、`CleanupTiming`、`CleanupAim`、`Reserves`、`Planting`、`Fodder`、`Repair`、`Replace` 共 10 组用例，断言 `sizeof(void*) == 4`，通过时输出 `PASS: 10 offline groups (i686)`。调用 i686 编译器时须保持 `-Icpp/ext/tests` 位于 `-Icpp/ext` 之前：`-m32 -std=c++20 -O2 -Wall -Wextra -static -Icpp/ext/tests -Icpp/ext cpp/ext/tests/offline.cpp -o <临时目录>/avz_auto_offline.exe`。
+- **真实头文件语法预检**：`ext/tests/real_headers.cpp` 基于真实 `AvZ2` 头文件执行零产物编译检查：`-m32 -std=c++20 -fexperimental-library -fsyntax-only -Wall -Wextra -I<avz>/inc -Icpp/ext cpp/ext/tests/real_headers.cpp`。
+
 ## 上游代码与偏移溯源
 
-`cpp/harness/` 与 `cpp/injector/` 使用的内存偏移、原生函数调用约定与机制均核对自以下上游开源仓库，不引入未经核验的偏移常量：
+`cpp/harness/`、`cpp/injector/` 与 `cpp/ext/avz_auto/` 使用的内存偏移、原生函数调用约定与机制均核对自以下上游开源仓库，不引入未经核验的偏移常量：
 
 | 上游仓库 | 许可证 | 借鉴或核验内容 | 对应文件 |
 | :--- | :--- | :--- | :--- |
@@ -145,6 +179,8 @@ i686-w64-mingw32-clang++.exe -shared -m32 -fexperimental-library -static-libgcc 
 | `external/PlantsVsZombies-decompilation` | 仅核对事实 | 代次与槽位、刷新、坐标、炮弹初始位置与落地、特殊植物倒计时和变身 | `Sexy.TodLib/DataArray.h:11-12,83-84,117,142`、`GameConstants.h:17-18`、`ConstEnums.h:788`、`Lawn/Board.cpp:48-50,5403-5513,9013-9078`、`Lawn/GameObject.h:14-22`、`Lawn/Plant.h:20-71,155-188`（目标 +0x80/84、模仿 +0x138）、`Lawn/Plant.cpp:1542-1550,2337-2351,2547-2607,4337-4456,4505-4514,4693-4705,4803-4812`、`Lawn/Projectile.h:30-35,50-51`（X +0x30、Z 速度 +0x44）、`Lawn/Projectile.cpp:497-615` |
 | `external/PlantsVsZombies-decompilation` | 仅核对事实 | `mBodyHealth/mBodyMaxHealth` +0xC8/+0xCC、`mHelmHealth/mHelmMaxHealth` +0xD0/+0xD4、`mShieldHealth/mShieldMaxHealth` +0xDC/+0xE0 | `Lawn/Zombie.h:131-140`，当前值对应 `external/AsmVsZombies/inc/avz_pvz_struct.h` 的 `Hp()/OneHp()/TwoHp()` |
 | `external/PlantsVsZombies-decompilation` | 仅核对事实 | 僵尸状态、魅惑 +0xb8、攻击区宽 +0xa4、蹦极目标 +0x128、植物受击范围 | `ConstEnums.h:1216-1289`、`Lawn/Zombie.h:118-153`、`Lawn/Zombie.cpp:1168-1176,2048-2063,4136-4139,6336-6352,6472-6487,8278-8299`、`Lawn/Plant.cpp:5179-5201` |
+| `external/AsmVsZombies`（`aa6be526`） | GPL-3.0 | `ext/avz_auto` 屋顶飞行时间查表与 `387` cs 预约、`GetRecoverList`、`AGetCobRecoverTime`（装填 `35/36`、就绪 `37`、发射 `38`）、协程与 `ATickRunner`、`APlant::Id`、`AGetSeedIndex`/`ARemovePlant`/`_CardWithoutCheck`/`EraseFromList`/`AutoSetList` | `inc/avz_{cob_manager,coroutine,tick_runner,pvz_struct,iterator}.h`、`src/avz_{cob_manager,memory,card,smart}.cpp` |
+| `external/PlantsVsZombies-decompilation`（`325b2229`） | 仅核对事实 | `ext/avz_auto` 爆炸几何与判定、载体与水路/屋顶禁种规则、矿工受击/行走状态（`36..38`）、玉米炮/香蒲 `PlantingRequirementsMet` | `ConstEnums.h`、`Lawn/Projectile.cpp:499-508,611-613`、`Lawn/Board.cpp:9099-9152,9713-9735`、`Lawn/Plant.cpp` |
 
 ## 开源许可说明
 

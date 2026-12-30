@@ -1,0 +1,166 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 520" width="920" height="520" role="img" aria-label="系统分层与模块边界">
+  <defs>
+    <marker id="arrow-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrow-t" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arrow-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#DC2626"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="918" height="518" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <g font-family="system-ui, -apple-system, 'Microsoft YaHei', 'PingFang SC', sans-serif">
+    <!-- Header -->
+    <text x="32" y="40" font-size="20" font-weight="700" fill="#0F172A">系统分层与模块边界</text>
+    <text x="32" y="60" font-size="12" fill="#64748B">src/agents_vs_zombies 六层解耦包、包内真相表与 cpp/ 扩展双轨</text>
+
+    <!-- Legend -->
+    <g font-size="11" fill="#475569">
+      <rect x="612" y="31" width="12" height="12" rx="3" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/>
+      <text x="629" y="41">Python 六层核心</text>
+      <rect x="728" y="31" width="12" height="12" rx="3" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.2"/>
+      <text x="745" y="41">单一数据源</text>
+      <rect x="816" y="31" width="12" height="12" rx="3" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1.2"/>
+      <text x="833" y="41">C++ 双轨</text>
+    </g>
+
+    <line x1="32" y1="74" x2="888" y2="74" stroke="#E2E8F0" stroke-width="1"/>
+
+    <!-- Left Column: 6 Python Layers -->
+    <!-- Layer 1: parser -->
+    <g transform="translate(32, 92)">
+      <rect width="484" height="56" rx="9" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.4"/>
+      <rect width="112" height="56" rx="9" fill="#EFF6FF"/>
+      <rect x="102" width="10" height="56" fill="#EFF6FF"/>
+      <text x="56" y="25" text-anchor="middle" font-size="13" font-weight="700" fill="#2563EB">parser</text>
+      <text x="56" y="43" text-anchor="middle" font-size="10.5" fill="#475569">阵型解析层</text>
+      <text x="128" y="25" font-size="12" font-weight="600" fill="#0F172A">RFC 1437 v1.0.4 与旧版明文编解码</text>
+      <text x="128" y="43" font-size="11" fill="#64748B">6×9 / 5×9 网格渲染 · 往返一致性守恒断言</text>
+    </g>
+
+    <!-- Layer 2: analyzer -->
+    <g transform="translate(32, 162)">
+      <rect width="484" height="56" rx="9" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.4"/>
+      <rect width="112" height="56" rx="9" fill="#EFF6FF"/>
+      <rect x="102" width="10" height="56" fill="#EFF6FF"/>
+      <text x="56" y="25" text-anchor="middle" font-size="13" font-weight="700" fill="#2563EB">analyzer</text>
+      <text x="56" y="43" text-anchor="middle" font-size="10.5" fill="#475569">静态体检层</text>
+      <text x="128" y="25" font-size="12" font-weight="600" fill="#0F172A">五档蹦极、后场小鬼/矿工与 NE 墓碑审计</text>
+      <text x="128" y="43" font-size="11" fill="#64748B">最坏初相自然输出 · 砸击周期红眼灰冰矩阵</text>
+    </g>
+
+    <!-- Layer 3: compiler -->
+    <g transform="translate(32, 232)">
+      <rect width="484" height="56" rx="9" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.4"/>
+      <rect width="112" height="56" rx="9" fill="#EFF6FF"/>
+      <rect x="102" width="10" height="56" fill="#EFF6FF"/>
+      <text x="56" y="25" text-anchor="middle" font-size="13" font-weight="700" fill="#2563EB">compiler</text>
+      <text x="56" y="43" text-anchor="middle" font-size="10.5" fill="#475569">声明式推理层</text>
+      <text x="128" y="25" font-size="12" font-weight="600" fill="#0F172A">.pvzt / JSON 双向 IR · 闭式解析包络校验</text>
+      <text x="128" y="43" font-size="11" fill="#64748B">投鬼啃穿 / 矿工左界 / 冰车上界 / 存冰赤字 / 骨架降级</text>
+    </g>
+
+    <!-- Layer 4: runtime -->
+    <g transform="translate(32, 302)">
+      <rect width="484" height="56" rx="9" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.4"/>
+      <rect width="112" height="56" rx="9" fill="#FFFBEB"/>
+      <rect x="102" width="10" height="56" fill="#FFFBEB"/>
+      <text x="56" y="25" text-anchor="middle" font-size="13" font-weight="700" fill="#D97706">runtime</text>
+      <text x="56" y="43" text-anchor="middle" font-size="10.5" fill="#475569">真机执行层</text>
+      <text x="128" y="25" font-size="12" font-weight="600" fill="#0F172A">check-script 守卫 · 32 位编译注入与工作区归档</text>
+      <text x="128" y="43" font-size="11" fill="#64748B">co_await/续档/w9-w19 守卫 · 自动挂载 -I cpp/ext</text>
+    </g>
+
+    <!-- Layer 5: diagnostics -->
+    <g transform="translate(32, 372)">
+      <rect width="484" height="56" rx="9" fill="#FFFFFF" stroke="#5EEAD4" stroke-width="1.4"/>
+      <rect width="112" height="56" rx="9" fill="#F0FDFA"/>
+      <rect x="102" width="10" height="56" fill="#F0FDFA"/>
+      <text x="56" y="25" text-anchor="middle" font-size="13" font-weight="700" fill="#0D9488">diagnostics</text>
+      <text x="56" y="43" text-anchor="middle" font-size="10.5" fill="#475569">语义诊断层</text>
+      <text x="128" y="25" font-size="12" font-weight="600" fill="#0F172A">双点快照解析 · 空间优先 HpChunk 聚类与排除法则</text>
+      <text x="128" y="43" font-size="11" fill="#64748B">异常短波检测 · 事故前 3 帧轨迹 · 两段式行号索引</text>
+    </g>
+
+    <!-- Layer 6: agent -->
+    <g transform="translate(32, 442)">
+      <rect width="484" height="56" rx="9" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.4"/>
+      <rect width="112" height="56" rx="9" fill="#EFF6FF"/>
+      <rect x="102" width="10" height="56" fill="#EFF6FF"/>
+      <text x="56" y="25" text-anchor="middle" font-size="13" font-weight="700" fill="#2563EB">agent</text>
+      <text x="56" y="43" text-anchor="middle" font-size="10.5" fill="#475569">智能体适配层</text>
+      <text x="128" y="25" font-size="12" font-weight="600" fill="#0F172A">低上下文离线查询与原子投影计算 CLI</text>
+      <text x="128" y="43" font-size="11" fill="#64748B">brief · help · ref · calc（hp-chunk / cob）· avz</text>
+    </g>
+
+    <!-- Vertical downward layer flow arrows -->
+    <line x1="88" y1="148" x2="88" y2="160" stroke="#2563EB" stroke-width="1.6" marker-end="url(#arrow-b)"/>
+    <line x1="88" y1="218" x2="88" y2="230" stroke="#2563EB" stroke-width="1.6" marker-end="url(#arrow-b)"/>
+    <line x1="88" y1="288" x2="88" y2="300" stroke="#2563EB" stroke-width="1.6" marker-end="url(#arrow-b)"/>
+    <line x1="88" y1="358" x2="88" y2="370" stroke="#2563EB" stroke-width="1.6" marker-end="url(#arrow-b)"/>
+    <line x1="88" y1="428" x2="88" y2="440" stroke="#2563EB" stroke-width="1.6" marker-end="url(#arrow-b)"/>
+
+    <!-- Right Top: data/ single source of truth -->
+    <g transform="translate(556, 92)">
+      <rect width="332" height="196" rx="10" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.5"/>
+      <text x="16" y="26" font-size="13.5" font-weight="700" fill="#0F766E">data/ · 单一数据源真相表</text>
+      <text x="16" y="44" font-size="10.5" fill="#475569">包内 JSON 同源复用 · 供核心层与查询层只读加载</text>
+
+      <rect x="14" y="55" width="304" height="21" rx="4" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1"/>
+      <text x="24" y="69" font-size="11" font-weight="600" fill="#0F172A">plants.json</text>
+      <text x="308" y="69" text-anchor="end" font-size="10.5" fill="#0D9488">33 项植物常量与提前量</text>
+
+      <rect x="14" y="80" width="304" height="21" rx="4" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1"/>
+      <text x="24" y="94" font-size="11" font-weight="600" fill="#0F172A">zombies.json</text>
+      <text x="308" y="94" text-anchor="end" font-size="10.5" fill="#0D9488">24 项血量 / 防具 / 移速</text>
+
+      <rect x="14" y="105" width="304" height="21" rx="4" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1"/>
+      <text x="24" y="119" font-size="11" font-weight="600" fill="#0F172A">mechanics.json</text>
+      <text x="308" y="119" text-anchor="end" font-size="10.5" fill="#0D9488">60 项通用机制与公式</text>
+
+      <rect x="14" y="130" width="304" height="21" rx="4" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1"/>
+      <text x="24" y="144" font-size="11" font-weight="600" fill="#0F172A">topics.json</text>
+      <text x="308" y="144" text-anchor="end" font-size="10.5" fill="#0D9488">9 组主题查表索引</text>
+
+      <rect x="14" y="155" width="304" height="21" rx="4" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1"/>
+      <text x="24" y="169" font-size="11" font-weight="600" fill="#0F172A">avz_reference.json</text>
+      <text x="308" y="169" text-anchor="end" font-size="10.5" fill="#0D9488">32 条 API · 7 份模板</text>
+
+      <text x="16" y="189" font-size="10" fill="#64748B">另置 data/saves/：6 场景 2,022 旗空场地预制存档</text>
+    </g>
+
+    <!-- Data bus connecting data/ to analyzer, compiler, agent -->
+    <line x1="556" y1="190" x2="536" y2="190" stroke="#0D9488" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <line x1="536" y1="190" x2="536" y2="470" stroke="#0D9488" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <circle cx="536" cy="190" r="2.8" fill="#0D9488"/>
+    <circle cx="536" cy="260" r="2.8" fill="#0D9488"/>
+    <line x1="536" y1="190" x2="518" y2="190" stroke="#0D9488" stroke-width="1.4" marker-end="url(#arrow-t)"/>
+    <line x1="536" y1="260" x2="518" y2="260" stroke="#0D9488" stroke-width="1.4" marker-end="url(#arrow-t)"/>
+    <line x1="536" y1="470" x2="518" y2="470" stroke="#0D9488" stroke-width="1.4" marker-end="url(#arrow-t)"/>
+
+    <!-- Right Bottom: cpp/ Dual-track extensions -->
+    <g transform="translate(556, 304)">
+      <rect width="332" height="194" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+      <text x="16" y="25" font-size="13.5" font-weight="700" fill="#0F172A">cpp/ · C++20 扩展双轨</text>
+
+      <!-- Track A: harness -->
+      <rect x="14" y="38" width="304" height="68" rx="8" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1.2"/>
+      <text x="26" y="57" font-size="12" font-weight="700" fill="#DC2626">harness/ · 遥测与三段式脚手架</text>
+      <text x="26" y="75" font-size="10.5" fill="#475569">libavz.a + libagent_harness.a + script.o 链接</text>
+      <text x="26" y="92" font-size="10.5" fill="#475569">Before/AfterTick 双点 · 紫卡早停 · checkpoints.h</text>
+
+      <!-- Track B: ext/avz_auto -->
+      <rect x="14" y="116" width="304" height="66" rx="8" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.2"/>
+      <text x="26" y="135" font-size="12" font-weight="700" fill="#D97706">ext/avz_auto/ · 零宏策略原语库</text>
+      <text x="26" y="153" font-size="10.5" fill="#475569">threat_query · smart_cleanup · safe_plant</text>
+      <text x="26" y="170" font-size="10.5" fill="#475569">smart_fodder · auto_repair（-I cpp/ext）</text>
+    </g>
+
+    <!-- Runtime to harness connector -->
+    <line x1="516" y1="330" x2="554" y2="330" stroke="#DC2626" stroke-width="1.6" marker-end="url(#arrow-r)"/>
+  </g>
+</svg>

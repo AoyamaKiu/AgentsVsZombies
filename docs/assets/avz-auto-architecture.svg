@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 420" width="880" height="420" font-family="system-ui, -apple-system, 'Microsoft YaHei', 'PingFang SC', sans-serif">
+  <defs>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#64748B"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#0D9488"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas background -->
+  <rect x="1" y="1" width="878" height="418" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="40" y="37" font-size="17" font-weight="700" fill="#0F172A">avz_auto 六头文件依赖与生命周期架构</text>
+  <rect x="616" y="19" width="224" height="24" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="728" y="35" text-anchor="middle" font-size="11.5" fill="#475569">GPL-3.0-only · 零宏 · 无全局状态</text>
+
+  <!-- Top bar: all.hpp -->
+  <rect x="40" y="56" width="800" height="46" rx="8" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.5"/>
+  <text x="58" y="76" font-size="13.5" font-weight="700" fill="#0F172A">all.hpp</text>
+  <rect x="118" y="62" width="82" height="18" rx="9" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1"/>
+  <text x="159" y="75" text-anchor="middle" font-size="10.5" fill="#2563EB">统一聚合入口</text>
+  <text x="58" y="93" font-size="11.5" fill="#475569">集中包含全部 5 个原语头文件；支持按需单头引入，不创建全局对象或额外运行时线程</text>
+  <text x="822" y="83" text-anchor="end" font-size="11" fill="#64748B">#include &lt;avz_auto/all.hpp&gt;</text>
+
+  <!-- Arrows from all.hpp to upper layer -->
+  <line x1="165" y1="102" x2="165" y2="124" stroke="#2563EB" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arrow-blue)"/>
+  <line x1="440" y1="102" x2="440" y2="124" stroke="#2563EB" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arrow-blue)"/>
+  <line x1="715" y1="102" x2="715" y2="124" stroke="#2563EB" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arrow-blue)"/>
+
+  <!-- Upper Layer: 3 Active Controllers -->
+  <text x="20" y="182" text-anchor="middle" font-size="10.5" fill="#64748B" transform="rotate(-90 20 182)">策略原语层</text>
+
+  <!-- Card 1: smart_cleanup.hpp -->
+  <rect x="40" y="128" width="250" height="98" rx="8" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.5"/>
+  <text x="56" y="150" font-size="13" font-weight="700" fill="#0F172A">smart_cleanup.hpp</text>
+  <rect x="56" y="158" width="114" height="18" rx="9" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1"/>
+  <text x="113" y="171" text-anchor="middle" font-size="10.5" fill="#D97706">波次级 ACoroutine</text>
+  <text x="56" y="193" font-size="11.5" fill="#475569">SmartCleanup::Launch / Run</text>
+  <text x="56" y="211" font-size="11" fill="#64748B">在途预扣 · 加权滑窗 · 留炮底线</text>
+
+  <!-- Card 2: smart_fodder.hpp -->
+  <rect x="315" y="128" width="250" height="98" rx="8" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.5"/>
+  <text x="331" y="150" font-size="13" font-weight="700" fill="#0F172A">smart_fodder.hpp</text>
+  <rect x="331" y="158" width="108" height="18" rx="9" fill="#FFFFFF" stroke="#5EEAD4" stroke-width="1"/>
+  <text x="385" y="171" text-anchor="middle" font-size="10.5" fill="#0D9488">整轮 ATickRunner</text>
+  <text x="331" y="193" font-size="11.5" fill="#475569">SmartFodder::Start / Stop</text>
+  <text x="331" y="211" font-size="11" fill="#64748B">原卡稳定 ID · 动态垫材 · 定时铲</text>
+
+  <!-- Card 3: auto_repair.hpp -->
+  <rect x="590" y="128" width="250" height="98" rx="8" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1.5"/>
+  <text x="606" y="150" font-size="13" font-weight="700" fill="#0F172A">auto_repair.hpp</text>
+  <rect x="606" y="158" width="152" height="18" rx="9" fill="#FFFFFF" stroke="#FCA5A5" stroke-width="1"/>
+  <text x="682" y="171" text-anchor="middle" font-size="10.5" fill="#DC2626">整轮 ATickRunner + 状态机</text>
+  <text x="606" y="193" font-size="11.5" fill="#475569">AutoRepair::Start / Stop</text>
+  <text x="606" y="211" font-size="11" fill="#64748B">门控修补 · 冷却态残血炮重建</text>
+
+  <!-- Dependency arrows: Upper -> Middle -->
+  <!-- smart_cleanup -> threat_query -->
+  <line x1="165" y1="226" x2="165" y2="253" stroke="#64748B" stroke-width="1.4" marker-end="url(#arrow-slate)"/>
+  <!-- smart_fodder -> safe_plant -->
+  <path d="M 440 226 L 440 241 L 560 241 L 560 253" fill="none" stroke="#0D9488" stroke-width="1.4" marker-end="url(#arrow-teal)"/>
+  <!-- auto_repair -> safe_plant -->
+  <line x1="715" y1="226" x2="715" y2="253" stroke="#0D9488" stroke-width="1.4" marker-end="url(#arrow-teal)"/>
+
+  <!-- Middle Layer: 2 Stateless Primitives -->
+  <text x="20" y="294" text-anchor="middle" font-size="10.5" fill="#64748B" transform="rotate(-90 20 294)">基础原语层</text>
+
+  <!-- Middle Left: threat_query.hpp -->
+  <rect x="40" y="257" width="376" height="72" rx="8" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.5"/>
+  <text x="58" y="279" font-size="13" font-weight="700" fill="#0F172A">threat_query.hpp</text>
+  <rect x="180" y="265" width="90" height="18" rx="9" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1"/>
+  <text x="225" y="278" text-anchor="middle" font-size="10.5" fill="#2563EB">只读单帧快照</text>
+  <text x="58" y="300" font-size="11.5" fill="#475569">Field 六场景与屋顶飞行查表 · DetectZombieProfile（k00~kGG）</text>
+  <text x="58" y="317" font-size="11" fill="#64748B">QueryThreats · TTC / Deadline · 就绪炮与存冰计数</text>
+
+  <!-- Middle Right: safe_plant.hpp -->
+  <rect x="464" y="257" width="376" height="72" rx="8" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.5"/>
+  <text x="482" y="279" font-size="13" font-weight="700" fill="#0F172A">safe_plant.hpp</text>
+  <rect x="590" y="265" width="90" height="18" rx="9" fill="#FFFFFF" stroke="#5EEAD4" stroke-width="1"/>
+  <text x="635" y="278" text-anchor="middle" font-size="10.5" fill="#0D9488">受检种植铲除</text>
+  <text x="482" y="300" font-size="11.5" fill="#475569">SafePlant 自动补睡莲 / 花盆 · 模仿者回退 · 返回 PlantStatus</text>
+  <text x="482" y="317" font-size="11" fill="#64748B">香蒲空莲叶特判与原地套壳 · SafeRemove 精准铲除</text>
+
+  <!-- Horizontal arrow: safe_plant -> threat_query -->
+  <line x1="464" y1="293" x2="420" y2="293" stroke="#2563EB" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
+  <text x="442" y="286" text-anchor="middle" font-size="9.5" fill="#2563EB">依赖</text>
+
+  <!-- Arrows: Middle -> Bottom -->
+  <line x1="228" y1="329" x2="228" y2="351" stroke="#64748B" stroke-width="1.4" marker-end="url(#arrow-slate)"/>
+  <path d="M 652 329 L 652 342 L 430 342 L 430 351" fill="none" stroke="#64748B" stroke-width="1.4" marker-end="url(#arrow-slate)"/>
+
+  <!-- Bottom Layer: AvZ2 & Build Integration -->
+  <rect x="40" y="355" width="496" height="45" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="58" y="375" font-size="12.5" font-weight="700" fill="#0F172A">AvZ2 运行时接口（&lt;avz.h&gt;）</text>
+  <text x="58" y="391" font-size="10.8" fill="#64748B">aCobManager · AAsm · aAliveZombieFilter · ACoroutine · ATickRunner</text>
+
+  <rect x="556" y="355" width="284" height="45" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="574" y="375" font-size="12.5" font-weight="700" fill="#0F172A">自动挂载：-I cpp/ext</text>
+  <text x="574" y="391" font-size="10.8" fill="#64748B">builder.py 与 script_check.py 统一注入</text>
+</svg>

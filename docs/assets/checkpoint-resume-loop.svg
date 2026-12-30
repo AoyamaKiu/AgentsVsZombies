@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 380" width="900" height="380" role="img" aria-label="跨轮滚动存档与复现闭环">
+  <defs>
+    <marker id="arrow-bk" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrow-am" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#D97706"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="898" height="378" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <g font-family="system-ui, -apple-system, 'Microsoft YaHei', 'PingFang SC', sans-serif">
+    <!-- Header -->
+    <text x="30" y="38" font-size="19" font-weight="700" fill="#0F172A">跨轮滚动存档与复现闭环</text>
+    <text x="30" y="58" font-size="11.5" fill="#64748B">checkpoint_window = 5 滚动窗口维护、延迟 1 帧早停快照与 --resume-save 首轮保护</text>
+    <line x1="30" y1="72" x2="870" y2="72" stroke="#E2E8F0" stroke-width="1"/>
+
+    <!-- Top Track: Rolling Window -->
+    <rect x="28" y="88" width="844" height="134" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+    <rect x="44" y="98" width="248" height="20" rx="5" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+    <text x="168" y="112" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F766E">上轨 · 跨轮滚动窗口（checkpoints.h）</text>
+
+    <text x="411" y="112" text-anchor="middle" font-size="10.5" font-weight="600" fill="#2563EB">跨轮保持 deque 队列</text>
+    <text x="700" y="112" text-anchor="middle" font-size="10.5" font-weight="600" fill="#DC2626">延迟 1 帧收齐 post_zombies</text>
+
+    <!-- Round divider -->
+    <line x1="411" y1="118" x2="411" y2="191" stroke="#93C5FD" stroke-width="1.4" stroke-dasharray="4 3"/>
+
+    <!-- Wave cards: w=104, gap=14 -> 6 cards x=44..738; archive box x=756..856 -->
+    <!-- r1_w18 evicted -->
+    <g transform="translate(44, 127)">
+      <rect width="104" height="58" rx="7" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="4 3"/>
+      <text x="52" y="25" text-anchor="middle" font-size="11.5" font-weight="600" fill="#64748B">r1_w18.dat</text>
+      <text x="52" y="44" text-anchor="middle" font-size="10" fill="#94A3B8">已从队首淘汰</text>
+    </g>
+
+    <!-- r1_w19 -->
+    <g transform="translate(162, 127)">
+      <rect width="104" height="58" rx="7" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.4"/>
+      <text x="52" y="25" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">r1_w19.dat</text>
+      <text x="52" y="44" text-anchor="middle" font-size="10" fill="#0D9488">保留 #1</text>
+    </g>
+
+    <!-- r1_w20 -->
+    <g transform="translate(280, 127)">
+      <rect width="104" height="58" rx="7" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.4"/>
+      <text x="52" y="25" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">r1_w20.dat</text>
+      <text x="52" y="44" text-anchor="middle" font-size="10" fill="#0D9488">保留 #2</text>
+    </g>
+
+    <!-- r2_w1 -->
+    <g transform="translate(428, 127)">
+      <rect width="104" height="58" rx="7" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.4"/>
+      <text x="52" y="25" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">r2_w1.dat</text>
+      <text x="52" y="44" text-anchor="middle" font-size="10" fill="#2563EB">保留 #3</text>
+    </g>
+
+    <!-- r2_w2 -->
+    <g transform="translate(546, 127)">
+      <rect width="104" height="58" rx="7" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.4"/>
+      <text x="52" y="25" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">r2_w2.dat</text>
+      <text x="52" y="44" text-anchor="middle" font-size="10" fill="#2563EB">保留 #4</text>
+    </g>
+
+    <!-- r2_w3 fail-fast -->
+    <g transform="translate(664, 127)">
+      <rect width="104" height="58" rx="7" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1.6"/>
+      <text x="52" y="25" text-anchor="middle" font-size="11.5" font-weight="700" fill="#DC2626">r2_w3.dat</text>
+      <text x="52" y="44" text-anchor="middle" font-size="10" font-weight="600" fill="#DC2626">保留 #5 · 早停</text>
+    </g>
+
+    <!-- Small arrows between consecutive wave cards -->
+    <line x1="148" y1="156" x2="160" y2="156" stroke="#94A3B8" stroke-width="1.3"/>
+    <line x1="266" y1="156" x2="278" y2="156" stroke="#0D9488" stroke-width="1.3"/>
+    <line x1="384" y1="156" x2="426" y2="156" stroke="#2563EB" stroke-width="1.3" stroke-dasharray="3 2"/>
+    <line x1="532" y1="156" x2="544" y2="156" stroke="#2563EB" stroke-width="1.3"/>
+    <line x1="650" y1="156" x2="662" y2="156" stroke="#DC2626" stroke-width="1.3"/>
+
+    <!-- Archive card -->
+    <g transform="translate(782, 124)">
+      <rect width="74" height="64" rx="7" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4"/>
+      <text x="37" y="22" text-anchor="middle" font-size="10.5" font-weight="700" fill="#D97706">归档目录</text>
+      <text x="37" y="38" text-anchor="middle" font-size="9.5" fill="#475569">checkpoints/</text>
+      <text x="37" y="53" text-anchor="middle" font-size="9.5" fill="#475569">manifest.json</text>
+    </g>
+    <line x1="768" y1="156" x2="780" y2="156" stroke="#D97706" stroke-width="1.5" marker-end="url(#arrow-am)"/>
+
+    <!-- Window highlight bracket -->
+    <path d="M 164 191 L 164 198 L 766 198 L 766 191" fill="none" stroke="#0D9488" stroke-width="1.4"/>
+    <text x="465" y="213" text-anchor="middle" font-size="10.5" fill="#0F766E">checkpoint_window = 5（仅新快照写入成功且非空后才移除队首；删除失败则下波重试）</text>
+
+    <!-- Middle connector: archive -> resume-save -->
+    <path d="M 819 188 L 819 236 L 154 236 L 154 248" fill="none" stroke="#D97706" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow-am)"/>
+    <rect x="275" y="225" width="350" height="22" rx="11" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.1"/>
+    <text x="450" y="240" text-anchor="middle" font-size="10.5" font-weight="600" fill="#B45309">avz-agent run --resume-save checkpoints/r2_w3.dat</text>
+
+    <!-- Bottom Track: Resume Save Protection -->
+    <rect x="28" y="250" width="844" height="114" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+    <rect x="44" y="260" width="318" height="20" rx="5" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1"/>
+    <text x="203" y="274" text-anchor="middle" font-size="10.5" font-weight="700" fill="#2563EB">下轨 · --resume-save 首轮保护与次轮恢复（PreserveSave）</text>
+
+    <!-- Round 1 Card -->
+    <g transform="translate(44, 286)">
+      <rect width="456" height="66" rx="8" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4"/>
+      <text x="14" y="20" font-size="11.5" font-weight="700" fill="#B45309">第 1 轮（PreserveSave(1) == true）：保留存档现场</text>
+
+      <rect x="14" y="28" width="76" height="20" rx="4" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1"/>
+      <text x="52" y="42" text-anchor="middle" font-size="10" fill="#92400E">跳过布阵</text>
+      <rect x="97" y="28" width="76" height="20" rx="4" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1"/>
+      <text x="135" y="42" text-anchor="middle" font-size="10" fill="#92400E">跳过阳光</text>
+      <rect x="180" y="28" width="80" height="20" rx="4" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1"/>
+      <text x="220" y="42" text-anchor="middle" font-size="10" fill="#92400E">跳过清 CD</text>
+      <rect x="267" y="28" width="86" height="20" rx="4" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1"/>
+      <text x="310" y="42" text-anchor="middle" font-size="10" fill="#92400E">跳过重置炮</text>
+      <rect x="360" y="28" width="82" height="20" rx="4" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1"/>
+      <text x="401" y="42" text-anchor="middle" font-size="10" fill="#92400E">跳过注怪</text>
+
+      <text x="14" y="60" font-size="9.5" fill="#78350F">策略脚本须在 AScript() 顶层 ASelectCards 后初始化炮表与存冰（避免跳过 w1 负时刻）</text>
+    </g>
+
+    <!-- Arrow Round 1 -> Round 2 -->
+    <line x1="500" y1="319" x2="524" y2="319" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arrow-bk)"/>
+
+    <!-- Round 2+ Card -->
+    <g transform="translate(528, 286)">
+      <rect width="328" height="66" rx="8" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.4"/>
+      <text x="14" y="20" font-size="11.5" font-weight="700" fill="#2563EB">第 2 轮及后续（PreserveSave(r) == false）</text>
+      <text x="14" y="39" font-size="10.5" fill="#334155">恢复常规跨轮设置：按配置执行 reset_cobs_each_round、</text>
+      <text x="14" y="55" font-size="10.5" fill="#334155">reset_lineup_each_round 与注怪（ASetZombies）</text>
+    </g>
+  </g>
+</svg>

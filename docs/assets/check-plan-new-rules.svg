@@ -1,0 +1,200 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="560" viewBox="0 0 920 560" font-family="system-ui, -apple-system, 'Microsoft YaHei', 'PingFang SC', sans-serif">
+  <defs>
+    <marker id="arr-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#DC2626"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="1" y="1" width="918" height="558" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="460" y="32" text-anchor="middle" font-size="16" font-weight="700" fill="#0F172A">check-plan 四项新增推演规则图解</text>
+  <text x="460" y="52" text-anchor="middle" font-size="11.5" fill="#475569">针对投鬼啃穿、矿工穿地左界、存冰赤字与无巨人冰车推进的离线边界判定</text>
+
+  <!-- ================= Q1: IMP_EAT_WINDOW ================= -->
+  <rect x="24" y="68" width="428" height="228" rx="10" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1.3"/>
+  <rect x="38" y="80" width="128" height="22" rx="4" fill="#DC2626"/>
+  <text x="102" y="95" text-anchor="middle" font-size="10.5" font-weight="700" fill="#FFFFFF">IMP_EAT_WINDOW</text>
+  <text x="176" y="96" font-size="12.5" font-weight="700" fill="#0F172A">投鬼啃穿窗口（P1）</text>
+
+  <!-- Inner diagram box Q1 -->
+  <rect x="38" y="112" width="400" height="134" rx="6" fill="#FFFFFF" stroke="#FECACA" stroke-width="1"/>
+
+  <!-- Safe window band -->
+  <rect x="74" y="138" width="246" height="22" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+  <text x="197" y="153" text-anchor="middle" font-size="10" font-weight="700" fill="#0D9488">safe_window_cs = breach_cs - throw_cs</text>
+
+  <!-- Timeline axis -->
+  <line x1="58" y1="184" x2="416" y2="184" stroke="#475569" stroke-width="1.6" marker-end="url(#arr-dark)"/>
+  <text x="418" y="188" font-size="9.5" fill="#475569">cs</text>
+
+  <!-- 4 stage dots -->
+  <circle cx="74" cy="184" r="5" fill="#2563EB"/>
+  <text x="74" y="203" text-anchor="middle" font-size="10" font-weight="600" fill="#0F172A">throw</text>
+  <text x="74" y="216" text-anchor="middle" font-size="9" fill="#64748B">半血起投</text>
+
+  <circle cx="154" cy="184" r="5" fill="#0D9488"/>
+  <text x="154" y="203" text-anchor="middle" font-size="10" font-weight="600" fill="#0F172A">land</text>
+  <text x="154" y="216" text-anchor="middle" font-size="9" fill="#64748B">小鬼落地</text>
+
+  <circle cx="234" cy="184" r="5" fill="#D97706"/>
+  <text x="234" y="203" text-anchor="middle" font-size="10" font-weight="600" fill="#0F172A">contact</text>
+  <text x="234" y="216" text-anchor="middle" font-size="9" fill="#64748B">接触植物</text>
+
+  <circle cx="320" cy="184" r="5.5" fill="#DC2626"/>
+  <text x="320" y="203" text-anchor="middle" font-size="10" font-weight="700" fill="#DC2626">breach</text>
+  <text x="320" y="216" text-anchor="middle" font-size="9" fill="#DC2626">啃穿时刻</text>
+
+  <!-- Valid vs Overdue intercept markers -->
+  <path d="M 274 166 L 274 179" stroke="#0D9488" stroke-width="1.6"/>
+  <polygon points="274,179 270,173 278,173" fill="#0D9488"/>
+  <text x="274" y="131" text-anchor="middle" font-size="9.5" font-weight="600" fill="#0D9488">拦截达标 clear ≤ breach</text>
+
+  <path d="M 378 164 L 378 179" stroke="#DC2626" stroke-width="1.6"/>
+  <polygon points="378,179 374,173 382,173" fill="#DC2626"/>
+  <text x="378" y="156" text-anchor="middle" font-size="9.5" font-weight="700" fill="#DC2626">超时拦截</text>
+  <line x1="322" y1="229" x2="376" y2="229" stroke="#DC2626" stroke-width="1.3" marker-start="url(#arr-red)" marker-end="url(#arr-red)"/>
+  <text x="349" y="240" text-anchor="middle" font-size="9" font-weight="700" fill="#DC2626">overdue_cs</text>
+
+  <!-- Q1 Note -->
+  <text x="38" y="264" font-size="10.2" fill="#475569">• 逐条抛物线独立校验，继承母体剩余减速（空中不冻结）。</text>
+  <text x="38" y="281" font-size="10.2" fill="#475569">• 按 4 HP/4 cs（减速 8 cs）计啃穿，仅全覆命中视作清除。</text>
+
+  <!-- ================= Q2: DIGGER_TUNNEL_LEFT_MISS ================= -->
+  <rect x="468" y="68" width="428" height="228" rx="10" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.3"/>
+  <rect x="482" y="80" width="170" height="22" rx="4" fill="#D97706"/>
+  <text x="567" y="95" text-anchor="middle" font-size="10.5" font-weight="700" fill="#FFFFFF">DIGGER_TUNNEL_LEFT_MISS</text>
+  <text x="662" y="96" font-size="12.5" font-weight="700" fill="#0F172A">矿工穿地左界（P1）</text>
+
+  <!-- Inner diagram box Q2 -->
+  <rect x="482" y="112" width="400" height="134" rx="6" fill="#FFFFFF" stroke="#FDE68A" stroke-width="1"/>
+
+  <!-- Ground surface line -->
+  <line x1="498" y1="168" x2="866" y2="168" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="502" y="162" font-size="9" fill="#64748B">地表</text>
+  <text x="862" y="162" text-anchor="end" font-size="9" fill="#64748B">x 像素轴 →</text>
+
+  <!-- Blast circle centered at cx=700, r=70 -->
+  <circle cx="700" cy="176" r="64" fill="#EFF6FF" fill-opacity="0.7" stroke="#2563EB" stroke-width="1.4" stroke-dasharray="5 3"/>
+  <circle cx="700" cy="176" r="3.5" fill="#2563EB"/>
+  <text x="700" y="131" text-anchor="middle" font-size="10" font-weight="700" fill="#2563EB">炸点爆心 cx（水平半径 gap）</text>
+
+  <!-- Blast hit_x span inside circle -->
+  <line x1="636" y1="205" x2="764" y2="205" stroke="#2563EB" stroke-width="1.6"/>
+  <line x1="636" y1="199" x2="636" y2="211" stroke="#2563EB" stroke-width="1.4"/>
+  <line x1="764" y1="199" x2="764" y2="211" stroke="#2563EB" stroke-width="1.4"/>
+  <text x="700" y="218" text-anchor="middle" font-size="9.5" fill="#2563EB">hit_x = [cx-gap-ox-w, cx+gap-ox]</text>
+
+  <!-- Digger underground interval [x_left, x_right] sticking out left -->
+  <rect x="572" y="177" width="160" height="18" rx="4" fill="#FEF3C7" stroke="#D97706" stroke-width="1.3"/>
+  <text x="652" y="189.5" text-anchor="middle" font-size="9" font-weight="600" fill="#92400E">穿地区间 [x_left, x_right]</text>
+
+  <!-- Miss segment highlighted red -->
+  <line x1="572" y1="205" x2="634" y2="205" stroke="#DC2626" stroke-width="2.4"/>
+  <line x1="572" y1="199" x2="572" y2="211" stroke="#DC2626" stroke-width="1.5"/>
+  <text x="603" y="220" text-anchor="middle" font-size="9.5" font-weight="700" fill="#DC2626">miss_px</text>
+
+  <!-- Turn boundary note -->
+  <line x1="516" y1="146" x2="516" y2="226" stroke="#64748B" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <text x="516" y="238" text-anchor="middle" font-size="9" fill="#64748B">x=10 转身</text>
+  <text x="700" y="238" text-anchor="middle" font-size="9" fill="#475569">x_left 越小越易越出左界（仅 State=32 校验）</text>
+
+  <!-- Q2 Note -->
+  <text x="482" y="264" font-size="10.2" fill="#475569">• 穿地期免疫冰冻与减速，按 0.66–0.68 px/cs 推进。</text>
+  <text x="482" y="281" font-size="10.2" fill="#475569">• 同帧多炮取 hit_x 并集，全覆 [lo, hi] 才移除该行。</text>
+
+  <!-- ================= Q3: STORED_ICE_DEFICIT ================= -->
+  <rect x="24" y="312" width="428" height="228" rx="10" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.3"/>
+  <rect x="38" y="324" width="144" height="22" rx="4" fill="#2563EB"/>
+  <text x="110" y="339" text-anchor="middle" font-size="10.5" font-weight="700" fill="#FFFFFF">STORED_ICE_DEFICIT</text>
+  <text x="192" y="340" font-size="12.5" font-weight="700" fill="#0F172A">存冰精确赤字（P1）</text>
+
+  <!-- Inner diagram box Q3 -->
+  <rect x="38" y="356" width="400" height="134" rx="6" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1"/>
+
+  <!-- Axis -->
+  <line x1="56" y1="450" x2="418" y2="450" stroke="#475569" stroke-width="1.4" marker-end="url(#arr-dark)"/>
+  <text x="422" y="454" font-size="9.5" fill="#475569">t</text>
+
+  <!-- Row 1: Card CD forbidden zone -->
+  <text x="56" y="372" font-size="9.8" font-weight="600" fill="#475569">冰卡冷却禁区（单槽 5000 cs）</text>
+  <rect x="86" y="380" width="178" height="22" rx="4" fill="#FEE2E2" stroke="#FCA5A5" stroke-width="1.2"/>
+  <text x="175" y="395" text-anchor="middle" font-size="9.5" font-weight="600" fill="#DC2626">[first, first + 5000) 不可种冰</text>
+  <circle cx="86" cy="391" r="4" fill="#2563EB"/>
+  <text x="86" y="414" text-anchor="middle" font-size="8.8" fill="#64748B">现种冰</text>
+
+  <!-- Pushed ready_cs -->
+  <path d="M 164 412 Q 214 422 264 405" fill="none" stroke="#2563EB" stroke-width="1.4" stroke-dasharray="3 2" marker-end="url(#arr-dark)"/>
+  <circle cx="264" cy="391" r="4.5" fill="#2563EB"/>
+  <text x="292" y="395" font-size="9.5" font-weight="700" fill="#2563EB">ready_cs</text>
+
+  <!-- Row 2: Needed wake vs Hit -->
+  <rect x="196" y="421" width="134" height="20" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.1"/>
+  <text x="263" y="435" text-anchor="middle" font-size="9.2" fill="#0D9488">coffee_lead = 298 cs</text>
+
+  <line x1="196" y1="417" x2="196" y2="478" stroke="#0D9488" stroke-width="1.3" stroke-dasharray="3 2"/>
+  <text x="191" y="464" text-anchor="end" font-size="9" font-weight="600" fill="#0D9488">needed_by_cs</text>
+
+  <line x1="330" y1="417" x2="330" y2="454" stroke="#475569" stroke-width="1.4"/>
+  <text x="330" y="464" text-anchor="middle" font-size="9" font-weight="600" fill="#0F172A">hit_cs</text>
+
+  <!-- Deficit bracket -->
+  <line x1="264" y1="397" x2="264" y2="478" stroke="#DC2626" stroke-width="1.3" stroke-dasharray="3 2"/>
+  <line x1="198" y1="471" x2="262" y2="471" stroke="#DC2626" stroke-width="1.6" marker-start="url(#arr-red)" marker-end="url(#arr-red)"/>
+  <text x="230" y="484" text-anchor="middle" font-size="9" font-weight="700" fill="#DC2626">deficit_cs</text>
+
+  <text x="380" y="433" text-anchor="middle" font-size="9" fill="#64748B">ready &gt; needed</text>
+  <text x="380" y="445" text-anchor="middle" font-size="9" font-weight="700" fill="#DC2626">触发赤字告警</text>
+
+  <!-- Q3 Note -->
+  <text x="38" y="508" font-size="10.2" fill="#475569">• 现种冰预留 [plant, plant+5000)，缺空位时推迟补货。</text>
+  <text x="38" y="525" font-size="10.2" fill="#475569">• 循环另验 (demand + direct) × 5000 ≤ slots × period。</text>
+
+  <!-- ================= Q4: ZOMBONI UPPER BOUND ================= -->
+  <rect x="468" y="312" width="428" height="228" rx="10" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.3"/>
+  <rect x="482" y="324" width="122" height="22" rx="4" fill="#0D9488"/>
+  <text x="543" y="339" text-anchor="middle" font-size="10.5" font-weight="700" fill="#FFFFFF">--pressure 00</text>
+  <text x="614" y="340" font-size="12.5" font-weight="700" fill="#0F172A">无巨人冰车清除上界</text>
+
+  <!-- Inner diagram box Q4 -->
+  <rect x="482" y="356" width="400" height="134" rx="6" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1"/>
+
+  <!-- Mini XY Axes -->
+  <line x1="532" y1="374" x2="532" y2="466" stroke="#475569" stroke-width="1.4"/>
+  <line x1="532" y1="466" x2="856" y2="466" stroke="#475569" stroke-width="1.4" marker-end="url(#arr-dark)"/>
+  <text x="526" y="378" text-anchor="end" font-size="9" fill="#475569">800</text>
+  <text x="526" y="398" text-anchor="end" font-size="9" fill="#475569">700</text>
+  <text x="526" y="438" text-anchor="end" font-size="9" fill="#475569">400</text>
+  <text x="526" y="463" text-anchor="end" font-size="9" fill="#0D9488">防线</text>
+  <text x="860" y="470" font-size="9.2" fill="#475569">t</text>
+
+  <!-- Horizontal guide lines -->
+  <line x1="532" y1="395" x2="846" y2="395" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3 3"/>
+  <line x1="532" y1="435" x2="846" y2="435" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3 3"/>
+  <line x1="532" y1="459" x2="846" y2="459" stroke="#5EEAD4" stroke-width="1.2" stroke-dasharray="4 3"/>
+
+  <!-- Piecewise zomboni curve: 800->700 linear, 700->400 exp decel, 400->contact linear coast -->
+  <path d="M 534 375 L 574 395 Q 642 422 722 435 L 804 459" fill="none" stroke="#0D9488" stroke-width="2.4"/>
+  <circle cx="574" cy="395" r="3" fill="#0D9488"/>
+  <circle cx="722" cy="435" r="3" fill="#0D9488"/>
+  <circle cx="804" cy="459" r="4.5" fill="#DC2626"/>
+
+  <!-- Segment labels -->
+  <text x="576" y="382" font-size="9" font-weight="600" fill="#0F172A">0.25 px/cs</text>
+  <text x="652" y="410" font-size="9" font-weight="600" fill="#0D9488">指数减速</text>
+  <text x="652" y="422" font-size="8.6" fill="#64748B">x' = 0.9995x + 0.1</text>
+  <text x="772" y="438" font-size="9" font-weight="600" fill="#0F172A">0.10 px/cs</text>
+
+  <!-- Vertical upper bound line -->
+  <line x1="804" y1="376" x2="804" y2="466" stroke="#DC2626" stroke-width="1.3" stroke-dasharray="4 3"/>
+  <text x="804" y="481" text-anchor="middle" font-size="9.2" font-weight="700" fill="#DC2626">zomboni_upper_bound_cs</text>
+  <text x="608" y="481" text-anchor="middle" font-size="9" fill="#64748B">无阻碍最速触线（从 spawn 800 起算）</text>
+
+  <!-- Q4 Note -->
+  <text x="482" y="508" font-size="10.2" fill="#475569">• 逐陆路行求 contact_x 最早触线时刻并取最小值。</text>
+  <text x="482" y="525" font-size="10.2" fill="#475569">• 自动附加至 EARLY_REFRESH_* 告警消息与 JSON。</text>
+</svg>

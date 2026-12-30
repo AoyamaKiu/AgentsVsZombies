@@ -1,0 +1,185 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 520" width="920" height="520" role="img" aria-label="IR 数据流、双极值纵框与屋顶四像素阶梯扫查">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#D97706"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="918" height="518" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <g font-family="system-ui, -apple-system, 'Microsoft YaHei', 'PingFang SC', sans-serif">
+    <!-- Title -->
+    <text x="28" y="36" font-size="18" font-weight="700" fill="#0F172A">IR 数据流、双极值纵框与屋顶四像素阶梯扫查</text>
+    <text x="28" y="56" font-size="12" fill="#64748B">效果轴 WavePlan AST 往返守恒、小鬼高度包络判据及屋顶斜坡整数台阶精确扫查</text>
+
+    <!-- Top Zone: Pipeline -->
+    <rect x="24" y="72" width="872" height="126" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="44" y="94" font-size="13" font-weight="700" fill="#0F172A">一、单向编译与零时间步进推演数据流</text>
+
+    <rect x="44" y="108" width="160" height="58" rx="7" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+    <text x="124" y="131" font-size="12" font-weight="700" fill="#0F172A" text-anchor="middle">.pvzt 紧凑轨道</text>
+    <text x="124" y="150" font-size="10.5" fill="#64748B" text-anchor="middle">或结构化 JSON 计划</text>
+
+    <line x1="204" y1="137" x2="244" y2="137" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+    <text x="224" y="129" font-size="9.5" fill="#64748B" text-anchor="middle">解析</text>
+
+    <rect x="246" y="108" width="174" height="58" rx="7" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.3"/>
+    <text x="333" y="131" font-size="12" font-weight="700" fill="#2563EB" text-anchor="middle">WavePlan AST</text>
+    <text x="333" y="150" font-size="10.5" fill="#475569" text-anchor="middle">强制效果轴 · 往返守恒</text>
+
+    <line x1="420" y1="137" x2="462" y2="137" stroke="#0D9488" stroke-width="1.6" marker-end="url(#arrow-teal)"/>
+    <text x="441" y="129" font-size="9.5" fill="#0D9488" text-anchor="middle">推演</text>
+
+    <rect x="464" y="108" width="182" height="58" rx="7" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.3"/>
+    <text x="555" y="131" font-size="12" font-weight="700" fill="#0D9488" text-anchor="middle">check-plan</text>
+    <text x="555" y="150" font-size="10.5" fill="#475569" text-anchor="middle">资源 / 包络 / 双边安全窗</text>
+
+    <line x1="646" y1="137" x2="690" y2="137" stroke="#D97706" stroke-width="1.6" marker-end="url(#arrow-amber)"/>
+    <text x="668" y="129" font-size="9.5" fill="#B45309" text-anchor="middle">无 P0</text>
+
+    <rect x="692" y="108" width="184" height="58" rx="7" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.3"/>
+    <text x="784" y="131" font-size="12" font-weight="700" fill="#B45309" text-anchor="middle">gen-script</text>
+    <text x="784" y="150" font-size="10.5" fill="#92400E" text-anchor="middle">AvZ2 C++20 骨架（单向）</text>
+
+    <text x="44" y="185" font-size="10.5" fill="#64748B">输出契约：check-plan 产出 PlanReport（P0 / P1 / P2）与推演态血量块（--chunks）；P0 阻塞计划默认拒绝降级为 C++ 骨架。</text>
+
+    <!-- Bottom Left: Imp Envelope + Single-trajectory eat -->
+    <rect x="24" y="216" width="428" height="282" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="42" y="240" font-size="13" font-weight="700" fill="#0F172A">二、小鬼双极值纵框与单轨迹啃穿</text>
+
+    <!-- Sub-panel A: Vertical Box -->
+    <rect x="40" y="254" width="206" height="228" rx="7" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="143" y="273" font-size="11" font-weight="700" fill="#0F172A" text-anchor="middle">双极值纵框（展示与初筛）</text>
+
+    <!-- Blast circle arc indication on left -->
+    <path d="M 78 292 A 76 76 0 0 1 78 444" fill="none" stroke="#DC2626" stroke-width="1.4" stroke-dasharray="4 3"/>
+    <text x="56" y="370" font-size="9.5" fill="#DC2626" text-anchor="middle">爆炸</text>
+    <text x="56" y="382" font-size="9.5" fill="#DC2626" text-anchor="middle">圆弧</text>
+
+    <!-- Union box -->
+    <rect x="96" y="294" width="76" height="126" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.4" stroke-dasharray="4 2"/>
+    <!-- Intersection overlap box -->
+    <rect x="96" y="334" width="76" height="46" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.6"/>
+
+    <!-- Horizontal guide ticks -->
+    <line x1="92" y1="294" x2="176" y2="294" stroke="#0F172A" stroke-width="1"/>
+    <line x1="92" y1="334" x2="176" y2="334" stroke="#2563EB" stroke-width="1.1"/>
+    <line x1="92" y1="380" x2="176" y2="380" stroke="#2563EB" stroke-width="1.1"/>
+    <line x1="92" y1="420" x2="176" y2="420" stroke="#0F172A" stroke-width="1"/>
+
+    <text x="180" y="298" font-size="9.5" fill="#475569">top(h_max)</text>
+    <text x="180" y="338" font-size="9.5" fill="#2563EB">top(h_min)</text>
+    <text x="180" y="384" font-size="9.5" fill="#2563EB">bot(h_max)</text>
+    <text x="180" y="424" font-size="9.5" fill="#475569">bot(h_min)</text>
+
+    <text x="134" y="361" font-size="10" font-weight="700" fill="#2563EB" text-anchor="middle">重叠区</text>
+    <text x="143" y="446" font-size="10" font-weight="600" fill="#2563EB" text-anchor="middle">判 full：两端点交集全覆盖</text>
+    <text x="143" y="463" font-size="10" font-weight="600" fill="#DC2626" text-anchor="middle">判 miss：并集纵框仍无交集</text>
+    <text x="143" y="476" font-size="9.5" fill="#64748B" text-anchor="middle">其余情况保守归入 partial</text>
+
+    <!-- Sub-panel B: Single-trajectory imp_eat_windows -->
+    <rect x="256" y="254" width="180" height="228" rx="7" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="346" y="273" font-size="11" font-weight="700" fill="#0F172A" text-anchor="middle">单轨迹啃穿（imp_eat_windows）</text>
+
+    <!-- Ground line -->
+    <line x1="268" y1="406" x2="424" y2="406" stroke="#64748B" stroke-width="1.3"/>
+    <!-- Target plant -->
+    <rect x="278" y="378" width="26" height="28" rx="3" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.4"/>
+    <text x="291" y="396" font-size="9.5" font-weight="700" fill="#0D9488" text-anchor="middle">炮</text>
+
+    <!-- Giant release point -->
+    <circle cx="412" cy="316" r="5" fill="#475569"/>
+    <text x="394" y="304" font-size="9.5" fill="#475569" text-anchor="middle">投掷点</text>
+
+    <!-- Arc 1: Normal throw -->
+    <path d="M 412 316 Q 382 282 356 406" fill="none" stroke="#2563EB" stroke-width="1.8"/>
+    <line x1="356" y1="406" x2="306" y2="406" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+    <!-- Arc 2: Short throw d-100 -->
+    <path d="M 412 316 Q 368 296 328 406" fill="none" stroke="#D97706" stroke-width="1.6" stroke-dasharray="4 2"/>
+    <line x1="328" y1="406" x2="306" y2="406" stroke="#D97706" stroke-width="1.4" stroke-dasharray="3 2"/>
+
+    <circle cx="356" cy="406" r="3" fill="#2563EB"/>
+    <circle cx="328" cy="406" r="3" fill="#D97706"/>
+    <text x="366" y="422" font-size="9" fill="#2563EB" text-anchor="middle">标准轨</text>
+    <text x="328" y="422" font-size="9" fill="#B45309" text-anchor="middle">短投轨</text>
+
+    <rect x="268" y="434" width="156" height="40" rx="5" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="346" y="450" font-size="9.5" fill="#0F172A" text-anchor="middle">继承巨人减速 · 空中免冻</text>
+    <text x="346" y="466" font-size="9.5" fill="#64748B" text-anchor="middle">啃穿后复走 · 逐轨独立拦截</text>
+
+    <!-- Bottom Right: Roof 4-pixel staircase -->
+    <rect x="468" y="216" width="428" height="282" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="486" y="240" font-size="13" font-weight="700" fill="#0F172A">三、屋顶 x = 392..401 四像素等高阶梯扫查</text>
+    <rect x="650" y="250" width="228" height="24" rx="4" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1"/>
+    <text x="764" y="266" font-size="10.5" font-weight="600" fill="#2563EB" text-anchor="middle">Δy(x) = ⌊max(0, 440 - (x + 40)) × 0.25⌋</text>
+
+    <!-- Axes -->
+    <line x1="518" y1="286" x2="518" y2="398" stroke="#475569" stroke-width="1.3"/>
+    <line x1="518" y1="398" x2="878" y2="398" stroke="#475569" stroke-width="1.3"/>
+
+    <!-- Horizontal gridlines -->
+    <line x1="518" y1="302" x2="872" y2="302" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3 3"/>
+    <line x1="518" y1="350" x2="872" y2="350" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3 3"/>
+
+    <!-- Y labels -->
+    <g font-size="10.5" font-weight="600" fill="#475569" text-anchor="end">
+      <text x="510" y="306">2 px</text>
+      <text x="510" y="354">1 px</text>
+      <text x="510" y="402">0 px</text>
+    </g>
+    <text x="488" y="348" font-size="10" fill="#64748B" text-anchor="middle">Δy</text>
+
+    <!-- Highlight bands for 4-px equal height steps -->
+    <!-- x=392 at 536; step=35px: 392:536, 393:571, 394:606, 395:641, 396:676, 397:711, 398:746, 399:781, 400:816, 401:851 -->
+    <rect x="556" y="342" width="136" height="55" rx="4" fill="#EFF6FF" fill-opacity="0.7" stroke="#93C5FD" stroke-width="1"/>
+    <rect x="696" y="376" width="136" height="22" rx="4" fill="#FFFBEB" fill-opacity="0.85" stroke="#FCD34D" stroke-width="1"/>
+
+    <!-- Staircase polyline -->
+    <polyline points="522,302 553,302 553,350 693,350 693,398 866,398" fill="none" stroke="#0D9488" stroke-width="2.4"/>
+
+    <!-- Integer x sample dots -->
+    <circle cx="536" cy="302" r="4" fill="#0D9488"/>
+    <circle cx="571" cy="350" r="3.5" fill="#2563EB"/>
+    <circle cx="606" cy="350" r="3.5" fill="#2563EB"/>
+    <circle cx="641" cy="350" r="3.5" fill="#2563EB"/>
+    <circle cx="676" cy="350" r="3.5" fill="#2563EB"/>
+    <circle cx="711" cy="398" r="3.5" fill="#D97706"/>
+    <circle cx="746" cy="398" r="3.5" fill="#D97706"/>
+    <circle cx="781" cy="398" r="3.5" fill="#D97706"/>
+    <circle cx="816" cy="398" r="3.5" fill="#D97706"/>
+    <circle cx="851" cy="398" r="3.5" fill="#64748B"/>
+
+    <!-- Step annotations -->
+    <text x="624" y="335" font-size="10" font-weight="600" fill="#2563EB" text-anchor="middle">4 px 等高台阶（393..396）</text>
+    <text x="764" y="370" font-size="10" font-weight="600" fill="#B45309" text-anchor="middle">4 px 等高台阶（397..400）</text>
+
+    <!-- X tick labels -->
+    <g font-size="10" fill="#475569" text-anchor="middle">
+      <text x="536" y="415">392</text>
+      <text x="571" y="415">393</text>
+      <text x="606" y="415">394</text>
+      <text x="641" y="415">395</text>
+      <text x="676" y="415">396</text>
+      <text x="711" y="415">397</text>
+      <text x="746" y="415">398</text>
+      <text x="781" y="415">399</text>
+      <text x="816" y="415">400</text>
+      <text x="851" y="415">401</text>
+    </g>
+
+    <!-- Algorithm callout box -->
+    <rect x="488" y="428" width="388" height="54" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="502" y="448" font-size="10.5" font-weight="700" fill="#0F172A">_roof_steps(lo, hi)：切分等高段，免逐帧步进</text>
+    <text x="502" y="464" font-size="10" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#2563EB">end = hi if lo &gt; 400 else min(hi, lo + (400 - lo) % 4)</text>
+    <text x="502" y="477" font-size="9.5" fill="#64748B">每台阶仅验两端点 lo / end；全部台阶一致返回该态，否则返回 partial。</text>
+  </g>
+</svg>

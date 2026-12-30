@@ -22,37 +22,21 @@
 
 ### 1.2 端到端数据流与下游复用
 
-整体管线自阵型码输入至报告输出及下游复用，结构如下：
+整体管线自阵型码输入与单一数据源常量表出发，经静态体检模块输出报告并供给下游复用：
 
-```mermaid
-flowchart TD
-    RFC["RFC 1437 紧凑码"] --> Parse["parse_lineup（往返守恒校验）"]
-    Legacy["旧版明文字符串"] --> Parse
-    Parse --> Grid["Lineup 网格"]
+![静态阵型体检棋盘分区与下游复用管线](../assets/static-analysis-board.svg)
 
-    Grid --> Geo["analyzer/geometry.py（蹦极五档 / 后场小鬼与矿工 / NE 墓碑）"]
-    Grid --> Combat["analyzer/combat.py（最坏初相 / 分段 profile / IO / 灰冰矩阵）"]
-
-    Geo --> Report["analyze_lineup 报告（format_analysis_report）"]
-    Geo --> Rear["rear_coverage()"]
-    Rear --> Checker["compiler/checker.py（离线计划推演与收尾分级）"]
-    Rear --> Filters["diagnostics/filters.py（后场过滤 / 火力区炮灰 / 排头判定）"]
-
-    Combat --> Report
-    Combat --> CombatOut["analyze_combat()"]
-    CombatOut --> Checker
-    Combat --> Profile["profile / boundary_x"]
-    Profile --> Filters
-```
+静态体检与下游推演、诊断共用的实体数值（血量、攻击间隔、前摇、移速、爆炸与砸击周期）统一读取自 `src/agents_vs_zombies/data/`（`plants.json`、`zombies.json`、`mechanics.json`），由 [data/\_\_init\_\_.py](../../src/agents_vs_zombies/data/__init__.py) 缓存加载，避免在分析模块内重复硬编码游戏常数。
 
 核心模块职责与下游复用入口见下表：
 
 | 源码文件 | 核心入口 | 产出字段 / 契约 | 下游复用方 |
 | :--- | :--- | :--- | :--- |
 | [lineup.py](../../src/agents_vs_zombies/parser/lineup.py) | `parse_lineup`（L245）、`encode_lineup_code`（L170） | 不可变 `Lineup` 网格与双格炮锚点 `cob_anchor` | `analyzer`、`compiler`、`diagnostics` |
-| [geometry.py](../../src/agents_vs_zombies/analyzer/geometry.py) | `analyze_geometry`（L204）、`front`（L30）、`rear_coverage`（L165） | 蹦极五档、后场审计、墓碑分数概率与前沿 `contact_x` | `checker.py`（L417, L427）、`filters.py`（L58） |
-| [combat.py](../../src/agents_vs_zombies/analyzer/combat.py) | `analyze_combat`（L191） | 分段火力 `profile`、冰车/橄榄球结果、`io_level` 与灰冰矩阵 | `checker.py`（L472）、`filters.py`（L106） |
-| [\_\_init\_\_.py](../../src/agents_vs_zombies/analyzer/__init__.py) | `analyze_lineup`（L12）、`format_analysis_report`（L72） | 纯 JSON 字典与中文文本体检报告 | `cli.py`（L82） |
+| [data/\_\_init\_\_.py](../../src/agents_vs_zombies/data/__init__.py) | `get_entity`（L43）、`mechanic`（L47）、`zombie_hp` / `initial_speed_range` | `plants.json` / `zombies.json` / `mechanics.json` 单一数据源 | `combat.py`、`physics.py` |
+| [geometry.py](../../src/agents_vs_zombies/analyzer/geometry.py) | `analyze_geometry`（L204）、`front`（L30）、`rear_coverage`（L165） | 蹦极五档、后场审计、墓碑分数概率与前沿 `contact_x` | `checker.py`（L649, L783, L798）、`filters.py`（L56–L59） |
+| [combat.py](../../src/agents_vs_zombies/analyzer/combat.py) | `analyze_combat`（L204） | 分段火力 `profile`、冰车/橄榄球结果、`io_level` 与灰冰矩阵 | `checker.py`（L659）、`filters.py`（L106） |
+| [\_\_init\_\_.py](../../src/agents_vs_zombies/analyzer/__init__.py) | `analyze_lineup`（L12）、`format_analysis_report`（L72） | 纯 JSON 字典与中文文本体检报告 | `cli.py`（L85, L89） |
 
 ---
 
@@ -179,11 +163,11 @@ $$P(\text{overwrite}) = \begin{cases} \dfrac{N_{\text{occupied}}}{W}, & N_{\text
 
 ### 4.1 最坏初相与连发子时刻保留
 
-常见简算习惯直接用「射程驻留时间 × 平均 DPS」估算总伤，这会错误预支首波爆发（尤其对于 4 连发的忧郁菇）。本模块采用 `Weapon` 数据结构（L48–L60）刻画最坏初相：
+常见简算习惯直接用「射程驻留时间 × 平均 DPS」估算总伤，这会错误预支首波爆发（尤其对于 4 连发的忧郁菇）。本模块采用 `Weapon` 数据结构（L58–L70）刻画最坏初相：
 
 $$\text{total}(T) = d \cdot \sum_{\delta \in \Delta} \max\!\left(0,\; \left\lfloor \frac{T - \delta}{P} \right\rfloor\right)$$
 
-其中 $d$ 为单击伤害、$P$ 为最大攻击周期、$\Delta$ 为连发子时刻偏移元组。因采用整除向下取整，`ticks` 必须达到 $P + \delta$ 才计入第 1 击（即进场先空等一个完整最大攻击周期再触发首轮）。三类武器参数如下（L63–L65, L75–L81）：
+其中 $d$ 为单击伤害、$P$ 为最大攻击周期、$\Delta$ 为连发子时刻偏移元组。因采用整除向下取整，`ticks` 必须达到 $P + \delta$ 才计入第 1 击（即进场先空等一个完整最大攻击周期再触发首轮）。三类武器参数自 `agents_vs_zombies.data` 读取并定义于 L76–L78，射程规则位于 `_weapons()`（L81–L95）：
 
 | 武器常量 | 对应植物 | 单击伤害 $d$ | 周期 $P$（`cs`） | 延迟序列 $\Delta$（`cs`） | 理论均伤（`DPS`） | 有效水平区间 |
 | :--- | :--- | :---: | :---: | :--- | :---: | :--- |
@@ -191,44 +175,44 @@ $$\text{total}(T) = d \cdot \sum_{\delta \in \Delta} \max\!\left(0,\; \left\lflo
 | `SPRAY` | 大喷菇（仅同行） | `20` | `150` | `(49,)` | `13.3` | `[x + 60, x + 400]` |
 | `SPLASH` | 西瓜 / 冰瓜（仅陆路） | `26` | `300` | `(35,)` | `8.7` | `(-∞, +∞)` |
 
-若该路及相邻陆路存在至少一株清醒冰瓜，`chilled` 置 `True`（L79–L81）。以忧郁菇为例，首轮 4 击分别在 `ticks = 274, 302, 330, 358` 落地，完整保留相位阶梯而非按 `40 DPS` 连续放行。
+若该路及相邻陆路存在至少一株清醒冰瓜，`chilled` 置 `True`（L92–L94）。以忧郁菇为例，首轮 4 击分别在 `ticks = 274, 302, 330, 358` 落地，完整保留相位阶梯而非按 `40 DPS` 连续放行。
 
 ### 4.2 悲观移速推进积分与分段火力剖面
 
-三类建模敌人均取最大移速参数作为悲观包络（L32–L35）：
+三类建模敌人经 `_enemy()`（L33–L38）从 `agents_vs_zombies.data` 构造，均取最大移速参数作为悲观包络（L41–L43）：
 
 | 敌人常量 | 有效血量 `HP` | 出生 `spawn`（`px`） | 最大移速（`px/cs`） | 受击框 `(左偏移, 宽)` | 攻击框 `(左偏移, 宽)` | 禁出条件 |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| `ZOMBONI`（冰车） | `1,350` | `800` | `0.25` | `(0, 153)` | `(10, 133)` | `NE` 场地（L203） |
+| `ZOMBONI`（冰车） | `1,350` | `800` | `0.25` | `(0, 153)` | `(10, 133)` | `NE` 场地（L216） |
 | `FOOTBALL`（橄榄球） | `1,670`（`1400+270`） | `780` | `0.68` | `(50, 57)` | `(50, 20)` | 无 |
 | `GIGA`（红眼巨人） | `6,000` | `845` | `0.37` | `(-17, 125)` | `(-30, 89)` | 无 |
 
-`_walk(enemy, weapons, chilled, contact)`（L89–L128）按 1 `cs` 离散推进直至接触前沿 `stop = contact - enemy.attack[0]`（空行取草坪左缘 `grid_x(1) = 40`）：
+`_walk(enemy, weapons, chilled, contact)`（L102–L141）按 1 `cs` 离散推进直至接触前沿 `stop = contact - enemy.attack[0]`（空行取草坪左缘 `grid_x(1) = 40`）：
 
-- **减速处理**：`chilled` 为真且敌人非 `ZOMBONI` 时移速折半；冰车在 `x > 400` 区间按 `speed = 0.25 - max(0, 700 - x) * 0.0005` 逐帧减速（L105–L106）。
-- **不计接触帧**：若本帧移动后 `int(after) <= stop`，立即 `break`，不记入该帧输出（L108–L109）。
-- **入场与区间重叠**：每帧受击框满足 `left <= 800 and left < hi and right > lo` 时对应武器计数 `ticks[i] += 1`（L114, L119–L120）。
-- **分段火力剖面（`profile`）**：将激活武器下标集合 `active` 相同的连续帧归并为 `{left_x, right_x, dps}` 区段（L115–L118）。
+- **减速处理**：`chilled` 为真且敌人非 `ZOMBONI` 时移速折半（L113）；冰车在 `x > 400` 区间按 `speed = ZOMBONI.speed - max(0, 700 - x) * 0.0005` 逐帧减速（L118–L119）。
+- **不计接触帧**：若本帧移动后 `int(after) <= stop`，立即 `break`，不记入该帧输出（L121–L122）。
+- **入场与区间重叠**：每帧受击框满足 `left <= 800 and left < hi and right > lo` 时对应武器计数 `ticks[i] += 1`（L126–L127, L133）。
+- **分段火力剖面（`profile`）**：将激活武器下标集合 `active` 相同的连续帧归并为 `{left_x, right_x, dps}` 区段（L128–L131）。
 
-该 `profile` 与 `boundary_x` 同时被真机诊断层 [diagnostics/filters.py](../../src/agents_vs_zombies/diagnostics/filters.py)（L82–L89, L106）直接复用：针对非高危常规地面僵尸，按自身最大移速表 `_SPEED` 在 `max(left_x, boundary_x)` 至 `min(z.x, right_x)` 上积分剩余火力伤害，完成火力区炮灰排除与濒死排头预算判定。
+该 `profile` 与 `boundary_x` 同时被真机诊断层 [diagnostics/filters.py](../../src/agents_vs_zombies/diagnostics/filters.py)（L71–L90, L106）直接复用：针对非高危常规地面僵尸，按自身最大移速表 `_SPEED` 在 `max(left_x, boundary_x)` 至 `min(z.x, right_x)` 上积分剩余火力伤害，完成火力区炮灰排除与濒死排头预算判定。
 
 ### 4.3 IO 分级与红眼灰冰垫材矩阵
 
-`_giants(weapons, chilled, contact)`（L135–L188）基于红眼推进得到的 `ticks` 与 `profile` 构建峰值定身模型：
+`_giants(weapons, chilled, contact)`（L148–L201）基于红眼推进得到的 `ticks` 与 `profile` 构建峰值定身模型：
 
-1. **峰值输出区与相位延续**：选取 `dps` 最高的区段 `peak`（L137），其定身中点为 `peak_x`。计算额外定身时长 `extra` 时，仅延长 `i in peak["active"]` 对应武器的 `ticks[i]`（L141–L145），保留进场积累的半轮连发相位，不重置攻击周期。
-2. **所需时间二分求解**：`needed_time(hp)`（L147–L161）通过倍增法确定上界后二分查找使 `damage_at(t) >= hp` 的最小整数 `cs`（`peak["active"]` 为空时返回 `None`）。
-3. **0–3 灰 × 0–3 冰矩阵**：对 `ash ∈ {0, 1, 2, 3}`（`hp = 6000 - 1800 * ash`）与 `ice ∈ {0, 1, 2, 3}`（每冰按 `400 cs` 预算计入，L172），计算残血 `max(0, hp - damage)`、白眼对应残血（基数 `GARG_HP = 3000`）、仍需阻滞时长 `extra = max(0, required - 400 * ice)`，以及所需垫材数：
+1. **峰值输出区与相位延续**：选取 `dps` 最高的区段 `peak`（L150），其定身中点为 `peak_x`。计算额外定身时长 `extra` 时，仅延长 `i in peak["active"]` 对应武器的 `ticks[i]`（L154–L158），保留进场积累的半轮连发相位，不重置攻击周期。
+2. **所需时间二分求解**：`needed_time(hp)`（L160–L174）通过倍增法确定上界后二分查找使 `damage_at(t) >= hp` 的最小整数 `cs`（`peak["active"]` 为空时返回 `None`）。
+3. **0–3 灰 × 0–3 冰矩阵**：对 `ash ∈ {0, 1, 2, 3}`（`hp = GIGA.hp - ASH_DAMAGE * ash`）与 `ice ∈ {0, 1, 2, 3}`（每冰按 `_ICE_BUDGET = 400 cs` 预算计入，L46, L180–L192），计算残血 `max(0, hp - damage)`、白眼对应残血（基数 `GARG_HP = 3000`，L44）、仍需阻滞时长 `extra = max(0, required - ice * _ICE_BUDGET)`，以及所需垫材数：
 
 $$\text{fodder\_needed} = \left\lceil \frac{\text{extra}}{\text{stall}} \right\rceil, \qquad \text{stall} = \begin{cases} 413\text{ cs}, & \text{chilled} = \text{True} \\ 207\text{ cs}, & \text{chilled} = \text{False} \end{cases}$$
 
-其中砸击周期常量 `SMASH_CS = 207` 与 `CHILLED_SMASH_CS = 413`（L40–L41）取自 `Zombie_gargantuar.reanim.compiled` 的完整 `anim_smash` 动画周期（至恢复行走为止）。
+其中砸击周期常量 `SMASH_CS = 207` 与 `CHILLED_SMASH_CS = 413`（L51，自 `mechanic("giant_smash")` 读取）源自 `Zombie_gargantuar.reanim.compiled` 的完整 `anim_smash` 动画周期（至恢复行走为止）。
 
-4. **IO 分级定义**：取 `ice == 0` 且 `fodder_needed == 0` 条件下击杀红眼所需的最小灰烬数 `minimum`（不可达时取 `4`），定义（L180–L182）：
+4. **IO 分级定义**：取 `ice == 0` 且 `fodder_needed == 0` 条件下击杀红眼所需的最小灰烬数 `minimum`（不可达时取 `4`），定义（L193–L196）：
 
 $$\text{io\_level} = 4 - \text{minimum} \in \{0, 1, 2, 3, 4\}$$
 
-`io_level = 4` 表示纯靠自然输出即可在前沿前击杀 6,000 HP 红眼；`io_level = 0` 表示即使投入 3 灰（5,400 伤）仍剩余血无法收掉。最低行等级汇总为 `worst_io_level` 与 `worst_rows`（L209–L211）。
+`io_level = 4` 表示纯靠自然输出即可在前沿前击杀 6,000 HP 红眼；`io_level = 0` 表示即使投入 3 灰（5,400 伤）仍剩余血无法收掉。最低行等级汇总为 `worst_io_level` 与 `worst_rows`（L222–L224）。
 
 ---
 
@@ -242,16 +226,16 @@ $$\text{io\_level} = 4 - \text{minimum} \in \{0, 1, 2, 3, 4\}$$
 | :-: | :--- | :--- | :--- | :--- |
 | 1 | **产阳掩护静态启发式**：只要存在任意非产阳占据目标，未达冰杀线的产阳格即标为 `sun_shielded` | `geometry.py:L56-L57,L112-L115` | 原版仅保护最后一株未被锁定的产阳植物；多只蹦极同时抓取时，前序目标被锁后仍可能抓走产阳格 | 按同波最大并发蹦极数与产阳格数量做下界警告 |
 | 2 | **冰杀单位线性阈值与未逐帧模拟**：以 `units > 22.5` 作定性判据，未模拟多源相位重叠、投射物飞行与地刺王被砸毁 | `geometry.py:L18,L82-L105,L110` | 依赖地刺王与冰瓜极限拼伤的边缘组合，实战可能因相位偏移或地刺王耐久耗尽而差一丝血 | 补充极限组合的逐帧相位敏感性验证或标注余量带 |
-| 3 | **水路西瓜/冰瓜完全不计入**：蹦极冰杀与自然输出均跳过 `sr not in land_rows` 的瓜类 | `geometry.py:L73-L74`、`combat.py:L79` | 水路部署冰瓜的阵型（如泳池水路瓜）会被低估减速覆盖、蹦极冰杀火力与邻路溅射 DPS | 放开水路瓜判定，并针对水路场景核对真实溅射范围 |
-| 4 | **瓜类溅射忽略飞行、选敌与稀释**：`SPLASH` 设为陆路全行恒定 `26 / 300 cs` 溅射，无视抛投飞行时间、目标切换与多怪分摊 | `combat.py:L8-L9,L65,L79-L81` | 高密度尸潮下实际单怪溅射覆盖显著下降；屋顶斜坡阻挡或单怪走过瓜身左侧时亦不会持续命中 | 引入可选密度稀释系数及基于列距的投射范围约束 |
-| 5 | **全行恒定减速乐观假设**：只要邻近陆路存在 1 株清醒冰瓜，即假设整路敌人全程处于 `0.5` 倍减速与 `413 cs` 慢砸状态 | `combat.py:L79-L81,L100,L139` | 冰瓜位于前场被遮挡、或单瓜面对大群散列怪时，部分个体可能短暂脱减速导致实际伤害下降 | 结合冰瓜覆盖区间与溅射频率拆分减速与非减速两段包络 |
-| 6 | **最坏初相模型未计动态卡槽操作**：自然输出假设全程无干预，不计主动垫材、临时伞、辣椒烧偷或 `I3` 等操作 | `combat.py:L57-L60,L135-L188` | 依赖临时垫材卡步、动态补伞或精准烧偷的阵型，静态体检会输出偏悲观的红眼余血与盲区数量 | 在报告中保持「无操作静态基线」定位，由 `check-plan` 承接动态操作校验 |
-| 7 | **矩阵每冰统一 `400 cs`（与推演层口径分叉）**：红眼灰冰矩阵固定每冰加 `400 cs`，未区分首冰/二冰及是否已减速 | `combat.py:L164-L173` | 对比 [ir-and-envelope.md](ir-and-envelope.md) 第 3.1 节的 `399/599/299/399 cs` 模型，冰瓜阵下首冰可能被低估，无瓜连续二冰可能被高估 | 对齐推演层的双窗冻结持续时间表，或显式注明矩阵仅作固定预算估算 |
-| 8 | **峰值区定身未校验垫材可种性与位置**：默认红眼可被持续定住在 `peak_dps` 最高区段且任意格均可放垫 | `combat.py:L137-L145` | 若 `peak_x` 位于水路边、玉米炮占用格、满南瓜核心格或前场无空位，实际垫材定身点需前移或后移 | 校验 `peak_x` 所在列的可种植性，必要时回退至最近可垫列重算 |
+| 3 | **水路西瓜/冰瓜完全不计入**：蹦极冰杀与自然输出均跳过 `sr not in land_rows` 的瓜类 | `geometry.py:L73-L74`、`combat.py:L92` | 水路部署冰瓜的阵型（如泳池水路瓜）会被低估减速覆盖、蹦极冰杀火力与邻路溅射 DPS | 放开水路瓜判定，并针对水路场景核对真实溅射范围 |
+| 4 | **瓜类溅射忽略飞行、选敌与稀释**：`SPLASH` 设为陆路全行恒定 `26 / 300 cs` 溅射，无视抛投飞行时间、目标切换与多怪分摊 | `combat.py:L8-L9,L78,L92-L94` | 高密度尸潮下实际单怪溅射覆盖显著下降；屋顶斜坡阻挡或单怪走过瓜身左侧时亦不会持续命中 | 引入可选密度稀释系数及基于列距的投射范围约束 |
+| 5 | **全行恒定减速乐观假设**：只要邻近陆路存在 1 株清醒冰瓜，即假设整路敌人全程处于 `0.5` 倍减速与 `413 cs` 慢砸状态 | `combat.py:L92-L94,L113,L152` | 冰瓜位于前场被遮挡、或单瓜面对大群散列怪时，部分个体可能短暂脱减速导致实际伤害下降 | 结合冰瓜覆盖区间与溅射频率拆分减速与非减速两段包络 |
+| 6 | **最坏初相模型未计动态卡槽操作**：自然输出假设全程无干预，不计主动垫材、临时伞、辣椒烧偷或 `I3` 等操作 | `combat.py:L67-L70,L148-L201` | 依赖临时垫材卡步、动态补伞或精准烧偷的阵型，静态体检会输出偏悲观的红眼余血与盲区数量 | 在报告中保持「无操作静态基线」定位，由 `check-plan` 承接动态操作校验 |
+| 7 | **矩阵每冰统一 `400 cs`（与推演层口径分叉）**：红眼灰冰矩阵固定每冰加 `400 cs`，未区分首冰/二冰及是否已减速 | `combat.py:L46,L180-L185` | 对比 [ir-and-envelope.md](ir-and-envelope.md) 第 3.1 节的 `399/599/299/399 cs` 模型，冰瓜阵下首冰可能被低估，无瓜连续二冰可能被高估 | 对齐推演层的双窗冻结持续时间表，或显式注明矩阵仅作固定预算估算 |
+| 8 | **峰值区定身未校验垫材可种性与位置**：默认红眼可被持续定住在 `peak_dps` 最高区段且任意格均可放垫 | `combat.py:L150-L158` | 若 `peak_x` 位于水路边、玉米炮占用格、满南瓜核心格或前场无空位，实际垫材定身点需前移或后移 | 校验 `peak_x` 所在列的可种植性，必要时回退至最近可垫列重算 |
 | 9 | **`NE` 墓碑审计仅统计生新碑覆写**：满 12 座墓碑时直接输出「不生成新墓碑」，未提示既有墓碑的关底出怪威胁 | `geometry.py:L182,L196-L201` | `NE` 第 20 波 `200 cs` 仍会从既有墓碑钻出伏击怪，满碑阵虽无覆写风险但仍有后场防冲压力 | 在 `grave_audit` 中额外统计 5–9 列既有墓碑座数并附加关底出怪提示 |
-| 10 | **水路行未纳入自然输出建模**：`analyze_combat` 仅遍历 `lineup.land_rows`，完全跳过 `PE`/`FE` 的第 3、4 路 | `combat.py:L193` | 水路潜水、鸭子、海豚或水路伴舞的自然输出清场能力无法在静态体检表中直接核验 | 为水路行补充水生兵种自然输出估算（至少覆盖忧郁菇/大喷菇覆盖） |
+| 10 | **水路行未纳入自然输出建模**：`analyze_combat` 仅遍历 `lineup.land_rows`，完全跳过 `PE`/`FE` 的第 3、4 路 | `combat.py:L206` | 水路潜水、鸭子、海豚或水路伴舞的自然输出清场能力无法在静态体检表中直接核验 | 为水路行补充水生兵种自然输出估算（至少覆盖忧郁菇/大喷菇覆盖） |
 | 11 | **静态阵型无运行期状态演化**：不模拟补套、吸梯、弹坑占格、植物被啃毁，亦不校验睡莲/花盆缺失等合法性 | `lineup.py:L50-L85`、`geometry.py:L181` | `NE` 毁灭菇弹坑降低可出碑空地数；磁力菇吸梯会使梯套降级为普通南瓜并暴露于小鬼啃食 | 扩展可选「弹坑掩码」输入，并在解析期提示陆生植物误置水路/屋顶无底盘 |
-| 12 | **冰车减速段边界离散差异**：`_walk` 对 `x > 400` 逐帧重算 `speed`，进入 `x <= 400` 后沿用最后一帧速率而非严格截断为 `0.1` | `combat.py:L105-L106` | 与 [ir-and-envelope.md](ir-and-envelope.md) 第 3.2.1 节的等比通项相比存在极小浮点尾差，对接触时刻影响通常不足 `1 cs` | 直接复用 `physics.py` 的 `_zomboni()` 闭式表达式或显式写明 `else: speed = 0.1` |
+| 12 | **冰车减速段边界离散差异**：`_walk` 对 `x > 400` 逐帧重算 `speed`，进入 `x <= 400` 后沿用最后一帧速率而非严格截断为 `0.1` | `combat.py:L118-L119` | 与 [ir-and-envelope.md](ir-and-envelope.md) 第 3.2.1 节的等比通项相比存在极小浮点尾差，对接触时刻影响通常不足 `1 cs` | 直接复用 `physics.py` 的 `_zomboni()` 闭式表达式或显式写明 `else: speed = 0.1` |
 
 ### 5.2 评审核查与复现入口
 

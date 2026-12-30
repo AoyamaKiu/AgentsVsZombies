@@ -27,20 +27,7 @@
 
 两条路径共享空间断裂阈值 `_MAX_GAP = 120` px、有效血量容差函数 `hp_tolerance()` 及静态后场全覆过滤口径，避免离线推演与真机诊断使用两套割裂尺度。
 
-```mermaid
-flowchart TD
-    Raw["真机遥测 13 元组存活数组（32 位代次 ID）"] --> Filter["贴脸安全阀（啃食 / 80 px）与四层排除法则"]
-    Filter -->|"保留展示（人数守恒）"| Space["同源分组后按 x 间距 120 px 空间切团"]
-    Filter -->|"记入排除原因计数"| Ledger["双守恒账本与跨帧 transitions 矩阵"]
-    Space --> HpSplit["团内按 eff_hp 容差 max(200, 15%) 血量切块"]
-    HpSplit --> Head["濒死排头三重门禁（< 4 只 / <= 35% / 自然输出预算）"]
-    Head --> Outliers["几何离群漏炸判定 (find_outliers) 与排序输出"]
-    Outliers --> Ledger
-
-    Plan["离线推演包络快照 (check-plan)"] --> Shared["复用 _MAX_GAP=120 / hp_tolerance / 后场过滤"]
-    Shared --> Fold["对称行合并 / 同构波折叠 / 跨波触线归并"]
-    Fold --> AChunk["推演态血量块（Analytical HP Chunk）"]
-```
+![双态血量块聚类、排除安全阀与行号守恒流水线](../assets/hp-chunk-pipeline.svg)
 
 ## 2 真机实测态血量块聚类与漏炸识别
 
@@ -121,7 +108,7 @@ flowchart TD
 4. **静态后场自动黑名单**：结合静态后场审计（`_rear_blacklist`，`filters.py` 第 56–59 行），仅在整行矿工（`17`）或小鬼（`24`）全覆盖时记原因 `rear_auto_blacklist`。
 5. **火力区炮灰排除**：剔除高危集合 `_HIGH_RISK = {8, 9, 12, 15, 16, 20, 22, 23, 32}`（舞王、伴舞、冰车、小丑、气球、蹦极、投篮、白眼巨人、红眼巨人）后，按悲观最快速率表 `_SPEED`（`filters.py` 第 66–68 行）与 `_damage(require_active=True)`（第 71–90 行）积分剩余路程伤害；仅当当前横坐标处于有效火力区间且 `damage > 0 and damage >= z.eff_hp` 时记原因 `firezone_fodder`。冰车（`12`）与雪橇（`13`）按减速免疫处理，不折半移速。
 
-`_sample`（`analyzer.py` 第 27–50 行）与 `_delta`（第 60–87 行）在离线账本层执行双重守恒断言：
+`_sample`（`analyzer.py` 第 29–52 行）与 `_delta`（第 62–89 行）在离线账本层执行双重守恒断言：
 
 - **单帧人数守恒**：`sum(c.count for c in chunks) + len(excluded) == raw_count`，且排除原因计数之和等于 `len(excluded)`。
 - **跨帧原群双守恒**：基于 32 位代次 ID 构建 `transitions` 流向矩阵（非负下标为展示块，`-1` 为排除，`None` 为死亡或离开），强制断言 `sum(count) == len(old)` 与 `sum(hp_loss) == sum(changes.values())`。
@@ -130,7 +117,41 @@ flowchart TD
 
 - **前线净距**：`frontline_clearance`（`frontline.py` 第 48–56 行）基于固定核心植物受击矩形右缘（`fixed_core_edges`，第 34–45 行，排除临时植物集合 `_TEMPORARY`），排除矿工、小鬼、蹦极以及飞行（阶段 `73`）与爆球（阶段 `74`）状态的气球；落地行走气球（阶段 `75`）恢复计入。
 - **低空气球警报**：`low_altitude_balloons`（`frontline.py` 第 28–31 行）检出阶段 `73` 且 `x < 240.0` px 的飞行气球。
-- **受损折叠与关底标签**：`_checkpoints`（`report.py` 第 227–253 行）对同一植物间隔 `<= 50` cs 的连续扣血记录合并展示；`format_wave_label`（第 31–39 行）将 w20 伏击怪底层自增后的出生波 `21` 渲染为 `w20(珊瑚)`（`PE`/`FE`）、`w20(墓碑)`（`NE`）或 `w20(空降)`（`RE`/`ME`）。
+- **受损折叠与关底标签**：`_checkpoints`（`report.py` 第 410–439 行，阈值位于 L430）对同一植物间隔 `<= 50` cs 的连续扣血记录合并展示；`format_wave_label`（第 121–129 行）将 w20 伏击怪底层自增后的出生波 `21` 渲染为 `w20(珊瑚)`（`PE`/`FE`）、`w20(墓碑)`（`NE`）或 `w20(空降)`（`RE`/`ME`）。
+
+### 2.7 异常偏短波长检测
+
+除超时与长波异常外，`_detect_short_waves`（`analyzer.py` 第 113–167 行）从 `wave_refresh` 事件中检出异常偏短的已完结波次（过滤 `previous_wave <= 0` 或非有限负时长记录）。判定分三类场景、共五条互斥分支：
+
+| 判定分支 | 触发条件 | 标记原因 `reason` | 基线 `baseline_cs` | 规则属性 |
+| :--- | :--- | :--- | :--- | :--- |
+| 显式标称基线 | 含正数 `nominal_len_cs` 且 `length < 0.75 × nominal` | `below_nominal` | `nominal` | 启发式比例 |
+| 大波前波（`w9`/`w19`）绝对下界 | 无标称值且 `length <= 1,346 cs` | `preflag_min` | `1346` | 原版机制下界 |
+| 大波前波（`w9`/`w19`）同辈对比 | 存在同轮另一 `w9`/`w19` 且 `length < 0.75 × max(peers)` | `below_preflag_peer` | `max(peers)` | 启发式比例 |
+| 普通波（不含 `w20`）绝对下界 | 无标称值且 `length < 601 cs` | `below_ordinary_min` | `601` | 原版机制下界 |
+| 普通波（不含 `w20`）中位数对比 | 普通波样本数 `>= 3` 且 `length < 0.75 × median` | `below_median` | `ordinary_median` | 启发式比例与样本门禁 |
+
+其中 `_ORDINARY_MIN_NATURAL_LEN_CS = 601`（`401 + 200`）与 `_PREFLAG_MIN_NATURAL_LEN_CS = 1346`（`401 + 195 + 750`）取自原版反编译 `Board.cpp:L5403-L5500`；`_SHORT_WAVE_RATIO = 0.75` 与 `_MIN_ORDINARY_WAVE_SAMPLES = 3`（`analyzer.py` 第 95–96 行）属离线复盘启发式阈值，并非游戏引擎常量。
+
+### 2.8 事故前 3 帧关键僵尸轨迹追踪
+
+面对 `plant_lost`、`plant_damaged` 异常或 `loss_reason == "core_lost"` 战败事件，复盘需要定位肇事关键个体的逼近轨迹。`_collect_round_frames` 与 `_build_trajectory`（`analyzer.py` 第 170–254 行）按以下顺序构建轨迹：
+
+1. **弹出前建帧索引**：在 `_round()` 清空事件内的 `pre_zombies`、`post_zombies`、`zombies` 原数组前，先以 `clock` 为键收录每帧 `{zombie_id: Zombie}` 字典；同钟出现多条记录时保留非空且个体更多的快照。
+2. **回溯最多 3 个非空帧**：筛选 `c <= incident["clock"]` 且非空的帧，截取末尾 `_MAX_TRAJECTORY_FRAMES = 3` 帧（第 105, 198 行），自动跳过空占位帧。
+3. **四级匹配优先级**：按以下顺序取首个非空候选池——`row + attacker_type` 同时匹配 → 仅 `attacker_type` 匹配 → 仅 `row` 匹配 → 全局兜底（仅当 `row` 与 `attacker_type` 均未知时启用）。
+4. **按 ID 去重与确定性排序**：同一僵尸保留距事故时刻最近的观测记录，并以排序键 `(mind_controlled, wave_mismatch, x_rank, z.x, -c, z.id)`（第 236–241 行）选出唯一关键个体：优先排除魅惑僵尸（`flags & 64`），其次优先匹配 `attacker_wave`，再按距 `attacker_x` 最近（缺失时按 `z.x` 最靠左）、观测时刻最新与 ID 最小依次决胜。最终输出该个体在所选帧中的 `(clock, x)` 坐标序列。
+
+### 2.9 战报至血量块两段式行号守恒索引
+
+双份报告 `battle_report.md` 与 `hp_chunks.md` 由 `report.py` 联合渲染，后者前半段内嵌完整战报正文，后半段追加逐检查点明细。为确保战报内的跳转行号精确无误，`_RoundIndex`、`_battle_lines`、`_hp_details` 与 `_render_reports`（`report.py` 第 271–514 行）采用两段式索引与三重硬断言：
+
+1. **相对行区间采集**：`_hp_details()`（L442–L499）生成明细行 `details`，并用 `_RoundIndex`（L271–L281）按源事件对象身份 `id(source)` 登记 `by_source`（防止同刻多事件串号），同步维护波次级起止行 `by_wave`。
+2. **占位测算 `offset` 与回填**：`_battle_lines()`（L284–L328）先写出含占位索引行的战报正文，以 `offset = len(("\n".join(lines) + "\n").splitlines())` 准确计入多行告警与换行开销，随后将每处相对区间 `(start, end)` 回填为 `L{offset + start}-L{offset + end}`。
+3. **三重硬断言**：`_render_reports()`（L502–L514）拼接全文后逐项校核：
+   - 总行数守恒：`assert len(hp_lines) == offset + len(details)`（L508）。
+   - 区间合法性：`assert 1 <= start <= end <= len(hp_lines)`（L512）。
+   - 锚点标题校验：`assert hp_lines[start - 1].startswith("### ")`（L513），保证每个跳转链接精确指向检查点三级标题。
 
 ## 3 离线推演态血量块同构折叠
 
@@ -194,12 +215,15 @@ flowchart TD
 | `frontline_safety_px` | `80.0` px | `filters.py` L29 | 贴脸安全阀保护距 | 更早锁定前排怪免遭排除与合并 | 贴脸非啃食怪被排除或合并的风险升高 |
 | `density_threshold` | `15` 只 | `filters.py` L23 | 默认高密度黑名单触发总数 | 低密度场景保留更多杂兵，报告噪声增加 | 少量杂兵即被隐藏，可能弱化前期态势感知 |
 | 低空气球告警阈值 | `240.0` px | `frontline.py` L28 | 飞行气球（阶段 `73`）告警 | 更早触发气球逼近提示，可能增加常规误报 | 仅在极近底线时告警，反应窗口变短 |
-| 受损合并窗 | `50` cs | `report.py` L246 | 报告层连续扣血合并间隔 | 间歇性啃食被压成一条记录 | 每次短间隔扣血单独成行，报告变长 |
-| 长波异常阈值 | `>= 2,500` cs | `analyzer.py` L176–177 | 非超时长波异常标记（取普通超时下界） | 忽略接近超时边缘的缓慢拖波 | 更敏感地暴露压血偏慢波次 |
+| 受损合并窗 | `50` cs | `report.py` L430 | 报告层连续扣血合并间隔 | 间歇性啃食被压成一条记录 | 每次短间隔扣血单独成行，报告变长 |
+| 长波异常阈值 | `>= 2,500` cs | `analyzer.py` L349–L350 | 非超时长波异常标记（取普通超时下界） | 忽略接近超时边缘的缓慢拖波 | 更敏感地暴露压血偏慢波次 |
+| `_SHORT_WAVE_RATIO` | `0.75` | `analyzer.py` L95 | 短波相对标称 / 同辈 / 中位数比例 | 仅极端塌缩短波触发提醒 | 轻微波动即被标记为偏短波 |
+| `_MIN_ORDINARY_WAVE_SAMPLES` | `3` | `analyzer.py` L96 | 普通波中位数短波对比所需最少样本 | 短片段会话不触发中位数判据 | 样本极少时易受单波离群值拉偏 |
+| `_MAX_TRAJECTORY_FRAMES` | `3` | `analyzer.py` L105 | 事故前关键僵尸回溯非空帧上限 | 轨迹覆盖更长逼近历史，报告略增 | 仅见紧贴事故瞬间坐标，难辨走位趋势 |
 
 ### 4.2 已知算法盲区与判读提示
 
-评审与实测复盘时应重点关注以下四项结构性盲区：
+评审与实测复盘时应重点关注以下结构性盲区与判读边界：
 
 | 盲区编号 | 盲区名称 | 产生机制与源码位置 | 实际影响 | 判读与规避建议 |
 | :---: | :--- | :--- | :--- | :--- |
@@ -207,6 +231,8 @@ flowchart TD
 | B2 | 链式梯度滑移 | `hp_chunk.py` `_hp_gap`（L136–137）采用单链邻接比较（Single-Linkage） | 相邻个体血差均 `<= 15%`，但首尾总跨度超过 `15%`（如冰瓜递进溅射梯队）时仍留在同一块 | 关注表格 `最小..最大` 区间跨度；推演态已改用层首锚点比较规避该问题 |
 | B3 | 火力区静态匀速假设 | `_damage`（`filters.py` L71–90）读取开局静态阵型与悲观匀速，不计动态战损 | 未建模植物被啃毁、冰瓜溅射转火或多怪分摊溅射，可能高估剩余火力 | 排除数量突变或核心受损时，应将 `auto_firezone_filter` 设 `false` 复核 |
 | B4 | 推演态严格同构合并边界 | `build_analytical_chunks`（`chunks.py` L139–141）仅在 `profile` 与隐藏项完全一致时合并行 | 单行出现跨波巨人、不同非 `full` 炸点编号或临时垫材即拆开行组 | 属于无损设计代价，不造成漏报；需要压缩视图时结合 `--waves` 定向展开 |
+| B5 | 轨迹匹配缺失身份时的启发式选怪 | `_build_trajectory`（`analyzer.py` L214–241）在 `attacker_type` 或 `row` 缺失时回退至行内最左非魅惑怪 | 同刻多怪贴脸时可能选中相邻非肇事个体 | 优先结合 `hp_chunks.md` 对应锚点检查全行站位与啃食位 |
+| B6 | 短波相对基线未覆盖 `w20` | `_detect_short_waves`（`analyzer.py` L142–156）无标称值时跳过 `w20`，且依赖 `0.75` 与 `3` 样本启发式阈值 | 终波提前清场不计入无标称短波；短会话仅保留 `601`/`1346 cs` 绝对下界判据 | 分析终波时长时显式传入 `nominal_len_cs`，或人工核对 `wave_refresh` 明细 |
 
 > [!WARNING]
 > 若真机战报的 `transitions` 中出现大量「排除 → 展示」回流，说明怪群正逼近 `frontline_safety_px`（`80` px）或切换为啃食状态。此时应直接审阅完整快照明细，避免误将安全阀解除隐藏当作新刷僵尸。
