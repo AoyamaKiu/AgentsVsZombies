@@ -218,6 +218,13 @@ avz-agent run --script scripts/<name>.cpp --lineup <CODE> --rounds 3 --speed 3
   - 需复现第 `W` 波的**负时刻预判操作**或跨波节奏时，选用第 `W-1` 或 `W-2` 波快照；
   - 需锁定第 `W` 波已刷出的僵尸分布并调试正时刻应急操作时，直接选用第 `W` 波快照。
 
+## 相关技能协同
+
+本技能聚焦「`.pvzt` 计划编排 → 离线推演 → `AvZ2` C++20 策略脚本写作与静态门禁」。其余环节可按需协同仓库内的互补技能：
+
+- **理论速通、机制查表与阵型分析**：`skills/pvz-endless-theory/SKILL.md`
+- **环境配置、四组合真机压测、`--resume-save` 续档与战报复盘**：`skills/avz-live-runner/SKILL.md`
+
 ## 仓库参考资料
 
 | 资料路径 | 用途说明 |
