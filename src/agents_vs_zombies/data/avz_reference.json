@@ -1,0 +1,369 @@
+{
+  "meta": {
+    "kind": "avz_reference",
+    "avz_version": "__AVZ_VERSION__ = 261220",
+    "coordinate_rule": "高层接口 (ACard/ARemovePlant/aCobManager/ANowWave/AGetGraves/AIsZombieExist/AGetPlantPtr) 一律 1 起; 底层接口 (AAsm::GetPlantRejectType/Row()/Col()/AtWave()/AGetCardIndex) 一律 0 起",
+    "resume_spec": "315ca32: 续档初始化必须在 AScript() 顶层 (ASelectCards 之后), 禁止仅挂 ATime(1, -599); w9/w19 收尾守卫用 ANowWave() == w 且 HugeWaveCountdown() == 0",
+    "sources_note": "05 指 docs/knowledge/05-tactics-to-avz2-cookbook.md; SKILL 指 skills/avz2-copilot/SKILL.md; AvZ2 头文件行号核验自 external/AsmVsZombies/inc/"
+  },
+  "templates": [
+    {
+      "slug": "main-loop",
+      "title": "Layer 1 参数表与精简主循环",
+      "summary": "常规波仅做固定时序连接, 零僵尸遍历、零等炮协程, 与 .pvzt 计划一一对应; 含 315ca32 续档初始化规范",
+      "layers": ["layer1"],
+      "code": "#include <avz.h>\n\n// Layer 1 - 参数表与精简主循环:\n// 常规波仅做固定时序连接, 零僵尸遍历、零等炮协程, 与 .pvzt 计划一一对应。\nnamespace {\nstruct MainLoopParams {\n    int cobFly = 373;    // 非屋顶陆路炮飞行 cs; 水路 378, 屋顶改用 RoofFire(387)\n    int pEffect = 1650;  // 激活炮生效时刻 = 目标波长 L - 200\n    float pCol = 8.2f;   // 常规波激活列\n};\nconstexpr MainLoopParams kParams{};\n} // namespace\n\nvoid AScript() {\n    ASelectCards({AICE_SHROOM, ACOFFEE_BEAN, ADOOM_SHROOM,\n                  ALILY_PAD, ACHERRY_BOMB, APUFF_SHROOM});\n    // 315ca32 续档规范: 炮表与存冰初始化必须在 AScript() 顶层完成,\n    // 禁止仅挂在 ATime(1, -599) 负时刻 (--resume-save 从 w2 起会被时间队列跳过)。\n    aCobManager.SetList({{3, 1}, {4, 1}, {3, 3}, {4, 3}, {5, 2}, {5, 4}});\n    aIceFiller.Start({{4, 6}, {4, 7}, {6, 4}});\n\n    for (int w : {3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15, 16, 17, 18}) {\n        AConnect(ATime(w, kParams.pEffect - kParams.cobFly), [w] {\n            if (ANowWave() == w) {\n                aCobManager.Fire({{2, kParams.pCol}, {5, kParams.pCol}});\n            }\n        });\n    }\n}",
+      "pitfalls": [
+        "ATime(wave, time) 参数顺序与 AvZ1 SetTime(time, wave) 相反",
+        "固定炮序至关重要时显式 SetList, 否则框架 BeforeScript 自动 AutoSetList",
+        "夜间场地 (NE/FE/ME) 调 aIceFiller.Start() 会直接报错返回"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.4", "05-tactics-to-avz2-cookbook.md#2.1", "skills/avz2-copilot/SKILL.md#续档初始化位置"]
+    },
+    {
+      "slug": "special-wave",
+      "title": "Layer 2 特波与分支隔离区",
+      "summary": "w9/w19 收尾与 w10 智能樱桃; HugeWaveCountdown 守卫与 ANowWave 双判, 不向主循环回灌状态",
+      "layers": ["layer2"],
+      "code": "#include <avz.h>\n\n// Layer 2 - 特波与分支隔离区: 仅承载 w1/w9/w19/w10/w20 与出怪分流,\n// 显式声明波间炮表边界, 不向主循环回灌状态。\nvoid ScheduleFlagPreWaveCleanup() {\n    // w9/w19 收尾守卫 (315ca32): 等待清场时 RefreshCountdown() 恒停在 1,\n    // 禁止用 RefreshCountdown() <= 200 判断切波; 必须用 HugeWaveCountdown()。\n    for (int w : {9, 19}) {\n        AConnect(ATime(w, 3600), [w] {\n            auto* mainObj = AGetMainObject();\n            if (ANowWave() != w || !mainObj || mainObj->HugeWaveCountdown() > 0) return;\n            int ready = 0;\n            for (const auto& info : aCobManager.GetRecoverList()) {\n                if (info.ptr != nullptr && info.recoverTime == 0) ++ready;\n            }\n            if (ready >= 2) aCobManager.Fire({{2, 8.8f}, {5, 8.8f}});\n        });\n    }\n}\n\nvoid AScript() {\n    const bool hasGiants = AGetZombieTypeList()[AGIGA_GARGANTUAR]\n                         || AGetZombieTypeList()[AGARGANTUAR];\n    ASelectCards({AICE_SHROOM, ACOFFEE_BEAN, ACHERRY_BOMB, APUFF_SHROOM});\n    aCobManager.AutoSetList();  // 续档初始化必须在 AScript() 顶层 (315ca32)\n    (void)hasGiants;\n\n    // w10 智能樱桃消延迟: 必须守卫 ANowWave() == 10 (提前刷新时误炸)。\n    AConnect(ATime(10, 401), [] {\n        if (ANowWave() != 10 || !AIsSeedUsable(ACHERRY_BOMB)) return;\n        int upHp = 0, downHp = 0;\n        for (auto& z : aAliveZombieFilter) {\n            if (z.AtWave() > 9) continue;  // AtWave() 为 0 起, w10 对应 9\n            const int effHp = z.Hp() + z.OneHp() + z.TwoHp() / 5;\n            if (z.Row() <= 2) upHp += effHp;\n            else if (aFieldInfo.nRows != 5 || z.Row() >= 3) downHp += effHp;\n        }\n        ACard(ACHERRY_BOMB, (upHp > downHp) ? 2 : 5, 9);\n    });\n    ScheduleFlagPreWaveCleanup();\n}",
+      "pitfalls": [
+        "w9/w19 用 RefreshCountdown() <= 200 判断会因清场期恒停 1 而提前退出漏补炮",
+        "w10 智能樱桃漏写 ANowWave() == 10 守卫导致提前刷新后误炸",
+        "按行统计容器长度必须取 aFieldInfo.nRows (5 或 6), 硬编码 5 在六行场地越界"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.4", "05-tactics-to-avz2-cookbook.md#2.9", "skills/avz2-copilot/SKILL.md#旗帜前波次收尾守卫", "https://github.com/vector-wlc/AsmVsZombies/blob/aa6be5262e8d5641f6b3320a577a9bd4e13ffa94/src/avz_time_queue.cpp#L10-L19"]
+    },
+    {
+      "slug": "threat-query",
+      "title": "Layer 3 只读遍历谓词",
+      "summary": "以统一结构体收口全部 aAliveZombieFilter 扫描, 过滤口径 (蹦极/矿工/伴舞出土态 State()==50/高速兵种) 单点维护",
+      "layers": ["layer3"],
+      "code": "#include <algorithm>\n#include <avz.h>\n\n// Layer 3 - 只读遍历谓词: 统一过滤口径单点维护,\n// 业务波次内禁止重复写遍历循环。\nstruct LaneThreat {\n    int count = 0;\n    float minX = 9999.0f;\n    float maxX = -9999.0f;\n    bool hasFast = false;        // 橄榄/撑杆/冰车/跳跳\n    bool hasHeavyGiant = false;  // Hp > 1800 的巨人\n};\n\nLaneThreat QueryLaneThreat(int minRow1, int maxRow1) {\n    LaneThreat out;\n    for (auto&& z : aAliveZombieFilter) {\n        if (z.IsDead() || z.IsDisappeared()) continue;  // 存活过滤器口径\n        const int row1 = z.Row() + 1;                   // Row() 为 0 起\n        if (row1 < minRow1 || row1 > maxRow1) continue;\n        const int t = z.Type();\n        if (t == ABUNGEE_ZOMBIE) continue;  // 蹦极不阻塞推进\n        if (t == ADIGGER_ZOMBIE) continue;  // 矿工绕后另行归口\n        if (z.State() == 50) continue;       // 伴舞出土免疫态\n        const float x = z.Abscissa();\n        ++out.count;\n        out.minX = std::min(out.minX, x);\n        out.maxX = std::max(out.maxX, x);\n        if (t == AFOOTBALL_ZOMBIE || t == APOLE_VAULTING_ZOMBIE ||\n            t == AZOMBONI || t == APOGO_ZOMBIE) {\n            out.hasFast = true;\n        }\n        if ((t == AGIGA_GARGANTUAR || t == AGARGANTUAR) && z.Hp() > 1800) {\n            out.hasHeavyGiant = true;\n        }\n    }\n    return out;\n}",
+      "pitfalls": [
+        "AZombie::Row()/State()/AtWave() 均为 0 起, 与高层接口混用会错行错波",
+        "不用存活过滤器直接遍历 ZombieArray 会漏判死亡/消失对象",
+        "同格过滤条件重复散落在各波次内会导致口径漂移"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.4", "05-tactics-to-avz2-cookbook.md#1.2 avz_iterator.h:L226-L254", "skills/avz2-copilot/SKILL.md#坐标与波次基准"]
+    },
+    {
+      "slug": "fodder",
+      "title": "垫材投放与精准铲除",
+      "summary": "按需 4 路垫舞王 (仅该行存在舞王时耗卡, 79 cs 后精准铲除) 与避撑杆 State()==11 自动铲",
+      "layers": ["layer3"],
+      "code": "#include <avz.h>\n#include <vector>\n\n// 垫材投放与精准铲除: 按需 4 路垫舞王 + 避撑杆自动铲。\nvoid ScheduleDancingFodder(int wave, int plantTime) {\n    static constexpr APlantType kCards[] = {\n        APUFF_SHROOM, ASUN_SHROOM, ASCAREDY_SHROOM, AFLOWER_POT,\n    };\n    AConnect(ATime(wave, plantTime), [] {\n        std::size_t idx = 0;\n        for (int r : {2, 3, 4, 5}) {\n            if (!AIsZombieExist(ADANCING_ZOMBIE, r)) continue;  // 行号 1 起\n            while (idx < 4 && !AIsSeedUsable(kCards[idx])) ++idx;\n            if (idx >= 4) break;\n            if (AAsm::GetPlantRejectType(kCards[idx], r - 1, 8) == AAsm::NIL) {\n                ACard(kCards[idx++], r, 9);\n            }\n        }\n    });\n    AConnect(ATime(wave, plantTime + 79), [] {\n        for (int r : {2, 3, 4, 5}) {\n            // 精准铲除必须显式传 std::vector<int>{...};\n            // 裸传 {APUFF_SHROOM} 会匹配 int 重载并追加默认兜底,\n            // 垫材已被压扁时会顺次铲掉南瓜/花盆/荷叶/咖啡豆。\n            ARemovePlant(r, 9, std::vector<int>{APUFF_SHROOM, ASUN_SHROOM,\n                                                ASCAREDY_SHROOM, AFLOWER_POT});\n        }\n    });\n}\n\n// 避撑杆自动铲: 检测持杆 State() == 11 立刻铲垫材, 防借垫起跳。\nATickRunner potAntiVault;\nvoid StartAntiVaultShovel() {\n    potAntiVault.Start([] {\n        for (auto& z : aAliveZombieFilter) {\n            if (z.Type() != APOLE_VAULTING_ZOMBIE || z.State() != 11) continue;\n            const int r = z.Row() + 1;\n            const int c = int(z.Abscissa() / 80.0f) + 1;\n            if (c >= 6 && c <= 8) {\n                ARemovePlant(r, c, std::vector<int>{AFLOWER_POT});\n            }\n        }\n    });\n}",
+      "pitfalls": [
+        "ARemovePlant 单参数 type=-1 默认优先级 {-1, 南瓜, 花盆, 荷叶, 咖啡豆}, 会顺次铲掉护套或基底",
+        "屋顶/水路直接种陆生垫材而漏垫 AFLOWER_POT / ALILY_PAD",
+        "模仿小喷菇种下后 Type() 与原版相同 (APUFF_SHROOM)",
+        "AIsZombieExist 传 0 起行号会错行"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#2.3", "05-tactics-to-avz2-cookbook.md#2.12", "05-tactics-to-avz2-cookbook.md#1.2 avz_memory.h:L267-L269"]
+    },
+    {
+      "slug": "safe-fire",
+      "title": "安全发炮与节流收尾",
+      "summary": "GetRecoverList 非阻塞查就绪炮、协程 co_await 601 cs 节流补炮、HugeWaveCountdown 双守卫, w9/w19 禁挂起等炮防吞 w10 起手炮",
+      "layers": ["layer2", "layer3"],
+      "code": "#include <avz.h>\n\n// 安全发炮四要素:\n// 1) 查就绪炮用 GetRecoverList() 非阻塞遍历 (GetUsablePtr 会触发日志报错);\n// 2) 收尾补炮用协程 co_await 节流 (AConnect 返回 bool 是每帧轮询器);\n// 3) w9/w19 禁止挂起等炮, 防止吞掉 w10/w20 起手炮;\n// 4) 奇数炮补发后 Skip(n) 复归炮序相位 (仅 TIME/SPACE 模式)。\nint CountReadyCobs() {\n    int ready = 0;\n    for (const auto& info : aCobManager.GetRecoverList()) {\n        if (info.ptr != nullptr && info.recoverTime == 0) ++ready;\n    }\n    return ready;\n}\n\nvoid ScheduleSafeEnding() {\n    for (int w : {9, 19}) {\n        AConnect(ATime(w, 3600), [w]() -> ACoroutine {\n            for (int i = 0; i < 3; ++i) {\n                // 守卫: ANowWave() 与 HugeWaveCountdown() 双判 (315ca32)\n                if (ANowWave() != w || AGetMainObject()->HugeWaveCountdown() > 0) co_return;\n                bool hasFront = false;\n                for (auto& z : aAliveZombieFilter) {\n                    if (z.Abscissa() > 480.0f) { hasFront = true; break; }\n                }\n                if (!hasFront) co_return;\n                if (CountReadyCobs() >= 2) {\n                    aCobManager.Fire({{2, 8.8f}, {5, 8.8f}});\n                }\n                co_await 601;  // 601 cs 节流, 避免空炸与连发\n            }\n        });\n    }\n}",
+      "pitfalls": [
+        "AConnect 回调返回 bool 时返回 true 会在下一厘秒立刻重试, 与 co_await 节流混淆",
+        "w9/w19 挂起等待炮就绪的收尾协程会跨波阻塞吞掉 w10 起手炮",
+        "Skip(n) 在 PRIORITY 模式下报错, 仅 TIME/SPACE 模式生效",
+        "4 x 1800 = 7200 >= 6000, 单门未伤红眼至多 2 对炮即可稳收, 禁无上限连发"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#2.9", "05-tactics-to-avz2-cookbook.md#2.13", "05-tactics-to-avz2-cookbook.md#2.14", "05-tactics-to-avz2-cookbook.md#2.15", "skills/avz2-copilot/SKILL.md#关底矿工过滤"]
+    }
+  ],
+  "apis": [
+    {
+      "symbol": "aCobManager",
+      "signature": "aCobManager.SetList(std::vector<AGrid>) / AutoSetList() / Fire(rows-based targets) / RecoverFire(...) / RoofFire(...) / RecoverRoofFire(...) / Skip(n) / EraseFromList(row, col) / GetRecoverList() / GetRoofFlyTime(cobCol, dropCol) / SetSequentialMode(...)",
+      "header": "libavz.h:L29, avz_cob_manager.h:L111-L240",
+      "purpose": "玉米炮管管理器: 炮序声明、发炮、恢复发炮与冷却查询",
+      "pitfalls": [
+        "SetList 坐标为炮尾格 1 起 (row, col); 固定炮序至关重要时显式声明, 否则 BeforeScript 自动 AutoSetList",
+        "Fire 目标为 {{row, col}, ...} 或 (row, col) 单发; 屋顶必须改用 RoofFire",
+        "GetUsablePtr 查询会触发日志报错, 查就绪炮统一用 GetRecoverList() 非阻塞遍历"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.2"]
+    },
+    {
+      "symbol": "aCobManager.RoofFire",
+      "signature": "aCobManager.RoofFire(target) / RecoverRoofFire(target)",
+      "header": "avz_cob_manager.cpp:L107,L286",
+      "purpose": "屋顶发炮: 框架统一修正至 387 cs 预约 (GetRoofFlyTime 内置高度差修正)",
+      "pitfalls": [
+        "屋顶 (RE/ME) 用陆路 Fire 硬减 373 会错算飞行时间",
+        "屋顶飞行实际 359~392 cs 随炮尾列与准星列波动, 387 为 AvZ2 统一预约口径",
+        "如需拆分 slope/flat 双队列, 目的是均衡炮序而非飞行时间补偿"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#2.1", "05-tactics-to-avz2-cookbook.md#2.12", "skills/avz2-copilot/SKILL.md#场地专属约束"]
+    },
+    {
+      "symbol": "aCobManager.Skip",
+      "signature": "aCobManager.Skip(n)",
+      "header": "avz_cob_manager.h:L108-L111",
+      "purpose": "队列跳炮相位对齐: 炮数不被单波发炮数整除或奇数炮补发后复归基准炮序",
+      "pitfalls": [
+        "仅 TIME/SPACE 模式生效, PRIORITY 模式下会报错",
+        "w9/w19 补发奇数/非整轮炮后忘记 Skip 会导致后续波次炮序错位"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#2.13"]
+    },
+    {
+      "symbol": "aIceFiller",
+      "signature": "aIceFiller.Start(slots) / Coffee() / SetIceSeedList(lst) / AddTempPosition(row, col)",
+      "header": "libavz.h:L27, avz_smart.h:L55-L140, avz_smart.cpp:L134-L137",
+      "purpose": "白昼自动存冰器: 提前种植休眠寒冰菇并按时机用咖啡豆唤醒",
+      "pitfalls": [
+        "Start 在夜间场地 (NE/FE/ME) 直接报错返回, 框架拒绝启动",
+        "4 常驻冰槽全满时须 AddTempPosition 增设溢出冰位, 否则 w1..w3 双冰卡空转",
+        "白昼屋顶建议 SetIceSeedList({AM_ICE_SHROOM, AICE_SHROOM}) 让尾槽优先消耗模仿冰",
+        "Coffee() 是唤醒低优先级存冰的统一入口, 与 AIce3 同帧下达"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.2", "05-tactics-to-avz2-cookbook.md#2.2", "05-tactics-to-avz2-cookbook.md#2.15", "skills/avz2-copilot/SKILL.md#场地专属约束"]
+    },
+    {
+      "symbol": "aAliveZombieFilter",
+      "signature": "for (auto& z : aAliveZombieFilter) { z.Row() / z.Type() / z.State() / z.Abscissa() / z.Hp() / z.OneHp() / z.TwoHp() / z.AtWave() / z.IsDead() / z.IsDisappeared() }",
+      "header": "libavz.h:L30-L34, avz_iterator.h:L226-L254",
+      "purpose": "存活僵尸迭代器 (另有 aAlivePlantFilter / aAlivePlaceItemFilter); 支持 AObjSelector(&T::Prop, ...) 组合过滤",
+      "pitfalls": [
+        "遍历时仍须 IsDead() / IsDisappeared() 二次把关, 与裸 ZombieArray 的区别就是存活口径",
+        "Row()/State()/AtWave() 为 0 起: Row()+1 才是 1 起行号, AtWave() 的 w10 对应 9",
+        "伴舞出土免疫态 State() == 50 应在谓词中统一跳过"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.2", "05-tactics-to-avz2-cookbook.md#1.3"]
+    },
+    {
+      "symbol": "ACard",
+      "signature": "ACard(seedIndex, row, col) / ACard({typeA, typeB, ...}, row, col) / ACard(type, row, col)",
+      "header": "avz_card.h:L87-L136",
+      "purpose": "选卡后按槽位或类型种卡; 复合写法 ACard({ALILY_PAD, AICE_SHROOM, ACOFFEE_BEAN}, r, c) 依序补种",
+      "pitfalls": [
+        "ACard(int seedIndex, ...) 槽位为 1 起; AGetCardIndex(type)/AGetSeedIndex(type) 返回 0 起, 传入须 +1",
+        "ASelectCards 上限 10 张 (受 SeedArray()->Count() 约束), 禁重复选同卡, 至多 1 张模仿者 (AM_*)"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.2", "05-tactics-to-avz2-cookbook.md#2.15"]
+    },
+    {
+      "symbol": "ARemovePlant",
+      "signature": "ARemovePlant(row, col) / ARemovePlant(row, col, filter)",
+      "header": "avz_memory.h:L267-L269, avz_memory.cpp:L376-L402",
+      "purpose": "铲除植物; 行列 1 起",
+      "pitfalls": [
+        "单参数 type=-1 默认优先级 {-1, 南瓜, 花盆, 荷叶, 咖啡豆}: 无普通植物时会顺次铲掉护套或基底",
+        "精准删单类必须显式传 std::vector<int>{类型}; 裸 {类型} 匹配 int 重载触发兜底",
+        "多类可直接传 {T1, T2, ...} 绑定 std::vector<int>"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.2", "05-tactics-to-avz2-cookbook.md#2.3", "skills/avz2-copilot/SKILL.md#单类植物铲除"]
+    },
+    {
+      "symbol": "AConnect",
+      "signature": "AConnect(ATime(wave, time), func) / AConnect(predicate, func)",
+      "header": "avz_connector.h:L82,L97-L106, avz_types.h:L99",
+      "purpose": "时间连接与条件轮询; ATime(wave, time) 波次 1 起, time 可为负 (跨波预判)",
+      "pitfalls": [
+        "参数顺序为 ATime(wave, time), 与 AvZ1 SetTime(time, wave) 相反",
+        "func 返回 bool 时语义为持续轮询器: true 下一帧继续执行, false 自动停止; 补炮节流必须改用协程 co_await",
+        "早于 -200 cs 的跨波相对时刻需先 ASetWavelength/AAssumeWavelength 设定波长"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.1", "05-tactics-to-avz2-cookbook.md#1.2", "05-tactics-to-avz2-cookbook.md#2.9"]
+    },
+    {
+      "symbol": "ACoLaunch",
+      "signature": "ACoLaunch(coroutine) / ACoScript() 入口 / co_await N / co_await predicate / co_return",
+      "header": "avz.h:L8-L11, avz_coroutine.h:L44-L56",
+      "purpose": "C++20 协程安全启动: 跨帧等待 (co_await N) 与条件挂起 (co_await 谓词, 条件为真时唤醒)",
+      "pitfalls": [
+        "严禁裸启动协程悬空, 统一经 ACoLaunch 或 ACoScript 入口",
+        "co_await 谓词语义与 AConnect 轮询器相反: 谓词为真时唤醒继续, AConnect 返回 true 是下一帧重试",
+        "挂起等待炮就绪的收尾协程会跨波阻塞并吞噬下一波起手炮"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.1", "05-tactics-to-avz2-cookbook.md#2.9", "05-tactics-to-avz2-cookbook.md#2.15"]
+    },
+    {
+      "symbol": "AGetMainObject",
+      "signature": "AGetMainObject()->Wave() / HugeWaveCountdown() / RefreshCountdown() / GameClock() / SeedArray()->Count() / MRef<int>(offset)",
+      "header": "avz_pvz_struct.h:L32-L35,L441-L443",
+      "purpose": "主对象访问: 波次时钟、倒计时与未命名内存字段",
+      "pitfalls": [
+        "Wave() 为 1 起 (w1 前为 0); 刚刷出 w10 时 IsFlagWave(10) 为假, w10 仍按普通波计算刷新阈值",
+        "w9/w19 等待清场时 RefreshCountdown() 恒停在 1, 收尾守卫必须改判 HugeWaveCountdown() (315ca32)",
+        "雾夜 mFogBlownCountDown 用 MRef<int>(0x5D4) 读取"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.2", "skills/avz2-copilot/SKILL.md#旗帜前波次收尾守卫"]
+    },
+    {
+      "symbol": "ANowWave",
+      "signature": "ANowWave() -> int",
+      "header": "avz_time_queue.h:L73",
+      "purpose": "获取当前 1 起波次 (w1 前为 0); w10 智能樱桃等波内操作的标准守卫",
+      "pitfalls": [
+        "与 AGetMainObject()->Wave() 同为 1 起, 而 AZombie::AtWave() 为 0 起",
+        "w10 操作漏写 ANowWave() == 10 守卫会在提前刷新后误执行"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.2"]
+    },
+    {
+      "symbol": "AIsZombieExist",
+      "signature": "AIsZombieExist(type, row) -> bool",
+      "header": "avz_memory.h:L63, avz_memory.cpp:L106-L118",
+      "purpose": "判定指定行是否存在指定类型僵尸; 行号 1 起",
+      "pitfalls": [
+        "传 0 起行号会错行; 按需垫舞王的行判断依赖此接口"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.2", "05-tactics-to-avz2-cookbook.md#2.3"]
+    },
+    {
+      "symbol": "AGetGraves",
+      "signature": "AGetGraves() -> std::vector<AGrid>",
+      "header": "avz_memory.h:L59",
+      "purpose": "获取墓碑列表, 返回 1 起 AGrid{row, col}",
+      "pitfalls": [
+        "NE w20 定向吞碑须筛选 col >= 8 && col <= 9 的新增墓碑, 保留 6..7 列压碑结构"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.2", "05-tactics-to-avz2-cookbook.md#2.10"]
+    },
+    {
+      "symbol": "AAsm::GetPlantRejectType",
+      "signature": "AAsm::GetPlantRejectType(type, row, col) -> AAsm::RejectType (NIL 表示可种)",
+      "header": "avz_asm.h:L55-L73",
+      "purpose": "检查格子可种性; 行列参数 0 起",
+      "pitfalls": [
+        "空水格无睡莲时直接查询 ADOOM_SHROOM 等陆生植物恒返回拒绝; 须先 AGetPlantPtr(r, c, ALILY_PAD) 判睡莲, 无睡莲改查 ALILY_PAD",
+        "行列 0 起, 与高层 1 起接口混用错格"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.2", "05-tactics-to-avz2-cookbook.md#2.6", "05-tactics-to-avz2-cookbook.md#2.15"]
+    },
+    {
+      "symbol": "AGetPlantPtr",
+      "signature": "AGetPlantPtr(row, col, type) -> APlant* (行列为空时返回 nullptr)",
+      "header": "avz_memory.h:L35",
+      "purpose": "按 1 起行列与类型查植物指针",
+      "pitfalls": [
+        "行列为 1 起; 空水格探坑流程与 GetPlantRejectType (0 起) 混用会错格"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.2", "05-tactics-to-avz2-cookbook.md#2.15"]
+    },
+    {
+      "symbol": "AIce3",
+      "signature": "AIce3(t) (t 常取 298) / ASetPlantActiveTime(...)",
+      "header": "avz_memory.h:L76-L87, avz_memory.cpp:L120-L129",
+      "purpose": "精准微调生效时刻: 原速炮生效后 +106 cs (减速 +211 cs) 冰生效取消投鬼",
+      "pitfalls": [
+        "头文件注释写 2 cs 容差, 源码实际允许 <= 3 cs",
+        "AvZ1 Ice3() 内部多延迟 1 cs (传 318+105-298); AvZ2 物理 106 无 +1 偏移 (传 318+106-298)",
+        "须与点豆 (aIceFiller.Coffee) 同帧下达; 106 cs 拦截存在栈位 bug, +107/+212 起稳定"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.2", "05-tactics-to-avz2-cookbook.md#2.2", "02-spawning-refresh-and-board.md#6.3"]
+    },
+    {
+      "symbol": "APlantFixer",
+      "signature": "fixer.Start(plantType, slots, fixHp) / fixer.Stop()",
+      "header": "avz_smart.h:L143-L217",
+      "purpose": "植物自动修补器; fixHp 默认血量阈值 150",
+      "pitfalls": [
+        "单实例仅修一种植物, 修补荷叶与南瓜须分两个实例声明",
+        "跨选卡重入前必须 Stop 所有 APlantFixer / ATickRunner (或挂 AOnEnterFight 钩子)",
+        "后场安全时挂冗余南瓜修补器会白白消耗卡片 CD 与阳光"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.2", "05-tactics-to-avz2-cookbook.md#2.8", "05-tactics-to-avz2-cookbook.md#2.14"]
+    },
+    {
+      "symbol": "ATickRunner",
+      "signature": "runner.Start(func) / Pause() / GoOn() / Stop() / IsPaused()",
+      "header": "avz_tick_runner.h:L139-L242",
+      "purpose": "帧级助手线程: 气球防空节流、避撑杆自动铲、除雾器等常驻逻辑",
+      "pitfalls": [
+        "首字母大写 (AvZ1 为 pause()/goOn()); 多助手须互斥调度",
+        "跨选卡重入前必须 Stop, 否则助手线程跨轮残留",
+        "每帧下达 ACard 前须节流 (如 GameClock() % 20 == 0)"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.2", "05-tactics-to-avz2-cookbook.md#2.8"]
+    },
+    {
+      "symbol": "AGetZombieTypeList",
+      "signature": "AGetZombieTypeList() -> const bool*",
+      "header": "avz_memory.h:L174,L180",
+      "purpose": "本选卡准许出怪表; 有红/无红双分支与蹦极/海豚条件部署的依据",
+      "pitfalls": [
+        "索引为 AZombieType 枚举值 (如 ABUNGEE_ZOMBIE), 不是 0 起行号",
+        "伴舞/小鬼等衍生怪不在准许表中, 不可用于判断其威胁"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#2.15"]
+    },
+    {
+      "symbol": "aFieldInfo",
+      "signature": "aFieldInfo.nRows / isNight / isRoof / hasGrave / hasPool",
+      "header": "avz_memory.h:L288-L300",
+      "purpose": "场地元数据; 按行统计容器的长度来源",
+      "pitfalls": [
+        "按行统计容器长度必须取 nRows (5 或 6); FE24.cpp 曾硬编码 5 访问 [5] 越界"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.2", "05-tactics-to-avz2-cookbook.md#2.9"]
+    },
+    {
+      "symbol": "AMaidCheats",
+      "signature": "AMaidCheats::Move() / Dancing() / CallPartner() / Stop()",
+      "header": "avz_memory.h:L198-L241",
+      "purpose": "女仆秘籍: 借暂停跳过舞王相位 (一直前进/原地踏步/一直召唤)",
+      "pitfalls": [
+        "常规守全场与常规 IZE 禁止依赖此类非常规手段"
+      ],
+      "source": ["04-endless-tactics-and-defense.md#5.5", "05-tactics-to-avz2-cookbook.md#1.2"]
+    },
+    {
+      "symbol": "aRandom",
+      "signature": "aRandom.Integer(left, right) -> [left, right)",
+      "header": "avz_global.h:L120,L232",
+      "purpose": "全局随机数: 空炸微延迟抗边界波动",
+      "pitfalls": [
+        "左闭右开区间: 想要 [1, 5] 须传 Integer(1, 6)",
+        "随机微延迟用于吸收早炸/早冰的临界帧波动, 不改变标称时刻"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#2.15"]
+    },
+    {
+      "symbol": "ASelectCards",
+      "signature": "ASelectCards({type1, ..., typeN})",
+      "header": "avz_card.h:L87-L136, avz_card.cpp:L190-L217",
+      "purpose": "选卡; 卡片数不超过 10 (且不超卡槽数)",
+      "pitfalls": [
+        "禁重复选同卡; 至多 1 张模仿者 (AM_*, 即 cardType > AIMITATOR), 误带两张会框架报错并返回, 无法完成选卡启动战斗"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.2", "05-tactics-to-avz2-cookbook.md#2.15"]
+    },
+    {
+      "symbol": "ASetWavelength",
+      "signature": "ASetWavelength(...) / AAssumeWavelength(...)",
+      "header": "avz_time_queue.h:L93-L109",
+      "purpose": "设定/假定波长, 允许使用早于 -200 cs 的跨波相对时刻",
+      "pitfalls": [
+        "不设定波长时 ATime(w, t < -200) 的跨波预判时刻不可用"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.2"]
+    },
+    {
+      "symbol": "ASetReloadMode",
+      "signature": "ASetReloadMode(AReloadMode::...)",
+      "header": "avz_script.h:L77",
+      "purpose": "绑定退出重入模式 (替代 AvZ1 OpenMultipleEffective)",
+      "pitfalls": [
+        "多轮重载脚本须配合 static bool isFirstRound 控制首轮注怪, 后续轮次交还内置自然出怪"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.3", "05-tactics-to-avz2-cookbook.md#2.14"]
+    },
+    {
+      "symbol": "aItemCollector",
+      "signature": "aItemCollector.Start() / SetTypeList(...)",
+      "header": "libavz.h:L26, avz_smart.h:L6-L49",
+      "purpose": "掉落物自动收集器",
+      "pitfalls": [
+        "可用 SetTypeList 筛选收集类型; 跨轮重入前同样需停止"
+      ],
+      "source": ["05-tactics-to-avz2-cookbook.md#1.2"]
+    }
+  ]
+}

@@ -1,0 +1,1428 @@
+{
+  "meta": {
+    "kind": "mechanics",
+    "scene_units": "cs 厘秒 = 1/100 秒 = 1 逻辑帧; px 像素; f 旗帜数; s 秒 = 100 cs",
+    "schema_note": "value 为 number / 双态数组 [原速, 减速] / 字符串公式; unit 标注主单位; 双态数组在 unit 中注明 (原速/减速)",
+    "sources_note": "01~05 指 docs/knowledge/01-05 册; physics.py / combat.py 指 src/agents_vs_zombies 下的源码模块"
+  },
+  "entries": [
+    {
+      "slug": "refresh",
+      "name": {
+        "zh": "波次刷新机制",
+        "en": "Wave Refresh"
+      },
+      "aliases": [
+        "刷新",
+        "激活",
+        "刷新真空",
+        "wave refresh",
+        "refresh"
+      ],
+      "tags": [
+        "refresh",
+        "core"
+      ],
+      "source": [
+        "02-spawning-refresh-and-board.md#4.1 Board.cpp:L5371-L5515,L5471-L5474",
+        "03-orbit-and-rhythm-theory.md#1.2",
+        "00-glossary.md#核心机制与战术原语"
+      ],
+      "value": "401 + 200",
+      "unit": "cs",
+      "formula": "本波刷新后 >400 cs 且剩余血量 <= 阈值比例 r 时触发, 强制置 mZombieCountDown = 200; 一旦触发不可逆 (血量回升不撤回)",
+      "notes": "阈值比例 r = RandRangeFloat(0.5, 0.65) 即打掉 35%~50% 血量; 蹦极与伴舞不计入刷新血量, 小鬼计入本波; 401 判定起点 = mZombieCountDownStart - mZombieCountDown > 400"
+    },
+    {
+      "slug": "wave_min",
+      "name": {
+        "zh": "最短波长",
+        "en": "Minimum Wavelength"
+      },
+      "aliases": [
+        "自然上限",
+        "601",
+        "wave min"
+      ],
+      "tags": [
+        "refresh",
+        "core"
+      ],
+      "source": [
+        "02-spawning-refresh-and-board.md#4.1",
+        "03-orbit-and-rhythm-theory.md#1.2"
+      ],
+      "value": 601,
+      "unit": "cs",
+      "formula": "wave_min = refresh_judge(401) + refresh_window(200)",
+      "notes": "任何节奏无法快于 P6 (6 s 一对炮); P6 极限 601 x 6 = 3606 cs"
+    },
+    {
+      "slug": "prewave_flag_countdown",
+      "name": {
+        "zh": "旗帜前波超时",
+        "en": "Pre-flag Wave Countdown"
+      },
+      "aliases": [
+        "旗帜前倒计时",
+        "4500",
+        "prewave flag countdown"
+      ],
+      "tags": [
+        "refresh"
+      ],
+      "source": [
+        "02-spawning-refresh-and-board.md#4.1 Board.cpp:L5497-L5500 GameConstants.h:L41",
+        "02-spawning-refresh-and-board.md#7"
+      ],
+      "value": 4500,
+      "unit": "cs",
+      "formula": "w9/w19 清光 (不计伴舞/蹦极) 且过 401 cs 后进 200 cs 倒计时; 未清光则 4500 cs 强刷 w10/w20",
+      "notes": "w9/w19 期间 mZombieHealthToNextWave = 0; 大波预警触发时 mHugeWaveCountdown = 750 暂缓普通倒计时"
+    },
+    {
+      "slug": "final_wave_countdown",
+      "name": {
+        "zh": "终波上限",
+        "en": "Final Wave Countdown"
+      },
+      "aliases": [
+        "w20 上限",
+        "5500"
+      ],
+      "tags": [
+        "refresh"
+      ],
+      "source": [
+        "02-spawning-refresh-and-board.md#4.1 Board.cpp:L5491-L5495 GameConstants.h:L42"
+      ],
+      "value": 5500,
+      "unit": "cs",
+      "formula": "ZOMBIE_COUNTDOWN_BEFORE_REPICK + 1 = 5500; w20 清光后 FadeOutLevel, 或倒计时归零强制结束",
+      "notes": "w20 提前收尾由 TrySpawnLevelAward (场上无有头存活未魅惑僵尸) 触发"
+    },
+    {
+      "slug": "huge_wave_countdown",
+      "name": {
+        "zh": "大波预警倒计时",
+        "en": "Huge Wave Countdown"
+      },
+      "aliases": [
+        "大波倒计时",
+        "750",
+        "huge wave countdown"
+      ],
+      "tags": [
+        "refresh",
+        "avz2_pitfall"
+      ],
+      "source": [
+        "02-spawning-refresh-and-board.md#4.1 Board.cpp:L5403-L5440,L5475-L5485",
+        "skills/avz2-copilot/SKILL.md#旗帜前波次收尾守卫"
+      ],
+      "value": 750,
+      "unit": "cs",
+      "formula": "mZombieCountDown == 5 且 IsFlagWave 时置 mHugeWaveCountDown = 750; 725 播放预警音效; 白天/泳池/迷雾/屋顶 400 触发音乐高潮, 黑夜 700 触发; 归零后次帧刷出旗帜波",
+      "notes": "315ca32 红线: w9/w19 等待清场时 RefreshCountdown() 恒停在 1, 收尾守卫必须用 AGetMainObject()->HugeWaveCountdown() > 0 判断, 禁止用 RefreshCountdown() <= 200"
+    },
+    {
+      "slug": "first_wave_countdown",
+      "name": {
+        "zh": "首轮首波准备倒计时",
+        "en": "First Wave Countdown"
+      },
+      "aliases": [
+        "first wave countdown",
+        "首轮准备"
+      ],
+      "tags": [
+        "refresh"
+      ],
+      "source": [
+        "02-spawning-refresh-and-board.md#4.1 Board.cpp:L1239 GameConstants.h:L38"
+      ],
+      "value": 1800,
+      "unit": "cs",
+      "formula": "ZOMBIE_COUNTDOWN_FIRST_WAVE = 1800; 第 1 轮开局 w1 前的固定准备时间 (18 s)",
+      "notes": "开局首波刷新约 6 s 为民间口径, 源码精确值为 1800 cs"
+    },
+    {
+      "slug": "repick_wave_countdown",
+      "name": {
+        "zh": "续轮首波准备倒计时",
+        "en": "Repick Wave Countdown"
+      },
+      "aliases": [
+        "600"
+      ],
+      "tags": [
+        "refresh"
+      ],
+      "source": [
+        "02-spawning-refresh-and-board.md#4.1 Board.cpp:L1233-L1235 GameConstants.h:L40"
+      ],
+      "value": 600,
+      "unit": "cs",
+      "formula": "ZOMBIE_COUNTDOWN_RANGE = 600; 第 2+ 轮选卡后 w1 前的准备时间 (6 s)",
+      "notes": null
+    },
+    {
+      "slug": "round_transition",
+      "name": {
+        "zh": "轮间过场",
+        "en": "Round Transition"
+      },
+      "aliases": [
+        "轮间过渡",
+        "599",
+        "round transition"
+      ],
+      "tags": [
+        "refresh",
+        "cross_check"
+      ],
+      "source": [
+        "compiler/physics.py ROUND_TRANSITION_CS",
+        "02-spawning-refresh-and-board.md#4.1 Board.cpp:L1233-L1235"
+      ],
+      "value": 599,
+      "unit": "cs",
+      "formula": "600 - 1 (首次可观测倒计时在初始递减后)",
+      "notes": "与 compiler/physics.py 的 ROUND_TRANSITION_CS 常量一致; 白字出现后 5 s 进入下一轮选卡"
+    },
+    {
+      "slug": "next_stage_counter",
+      "name": {
+        "zh": "下一轮过渡倒计时",
+        "en": "Next Stage Counter"
+      },
+      "aliases": [
+        "mNextSurvivalStageCounter",
+        "下一轮过渡"
+      ],
+      "tags": [
+        "refresh"
+      ],
+      "source": [
+        "02-spawning-refresh-and-board.md#4.1 Board.cpp:L1729-L1768,L1954",
+        "02-spawning-refresh-and-board.md#5 Board.h:L178-L179"
+      ],
+      "value": 500,
+      "unit": "cs",
+      "formula": "FadeOutLevel 后 mNextSurvivalStageCounter = 500, 归零置 mLevelComplete 并 RemoveZombiesForRepick 进入下一轮选卡",
+      "notes": "内存偏移 +0x5604; Wiki 曾误标为退出关卡倒计时"
+    },
+    {
+      "slug": "cob_cd",
+      "name": {
+        "zh": "玉米炮装填周期",
+        "en": "Cob Cannon Cooldown"
+      },
+      "aliases": [
+        "炮冷却",
+        "3475",
+        "cob cd"
+      ],
+      "tags": [
+        "cob",
+        "core",
+        "cross_check"
+      ],
+      "source": [
+        "compiler/physics.py COB_CD",
+        "01-entities-and-numbers.md#2.2 Plant.cpp:L3434-L3442",
+        "00-glossary.md#展开写法与核心常量锁死"
+      ],
+      "value": 3475,
+      "unit": "cs",
+      "formula": "anim_shooting 350 + LOADING 3000 + anim_charge 125 = 3475",
+      "notes": "全场景一致; 炮一旦发射即开始装填, 无需等待 373~392 cs 落地; 复用不等式 N x T >= M x 3475; 与 compiler/physics.py 的 COB_CD 一致"
+    },
+    {
+      "slug": "cob_flight",
+      "name": {
+        "zh": "玉米炮飞行时间",
+        "en": "Cob Cannon Flight Time"
+      },
+      "aliases": [
+        "炮飞",
+        "飞行时间",
+        "cob flight"
+      ],
+      "tags": [
+        "cob",
+        "core"
+      ],
+      "source": [
+        "01-entities-and-numbers.md#2.2 Projectile.cpp:L497-L618",
+        "03-orbit-and-rhythm-theory.md#2.3.1",
+        "compiler/physics.py flight_cs"
+      ],
+      "value": {
+        "land": "373~376",
+        "pool": 378,
+        "roof": "359~392"
+      },
+      "unit": "cs (按下达至爆炸生效)",
+      "formula": "t_OT = t_ET - fly_time; 陆路 373 (本行无僵尸最多延迟 3 cs), 水路固定 378, 屋顶 359~392 受上界之风影响",
+      "notes": "空行防迟常取 376; 屋顶实际按炮尾列查 roof_flight_table, AvZ2 RoofFire 统一修正 387 cs"
+    },
+    {
+      "slug": "roof_flight_table",
+      "name": {
+        "zh": "屋顶炮飞阶梯表",
+        "en": "Roof Flight Ladder"
+      },
+      "aliases": [
+        "屋顶飞行",
+        "roof flight"
+      ],
+      "tags": [
+        "cob",
+        "roof",
+        "cross_check"
+      ],
+      "source": [
+        "compiler/physics.py ROOF_FLIGHT",
+        "01-entities-and-numbers.md#2.2 Projectile.cpp:L742-L756",
+        "02-spawning-refresh-and-board.md#2.3"
+      ],
+      "value": {
+        "threshold": [
+          515,
+          499,
+          515,
+          499,
+          515,
+          499,
+          511,
+          511
+        ],
+        "flight": [
+          359,
+          362,
+          364,
+          367,
+          369,
+          372,
+          373,
+          373
+        ]
+      },
+      "unit": "px / cs (按炮尾列 1-8)",
+      "formula": "flight = base + max(0, ceil((threshold - aim_x) / 32)), aim_x = 80 * col",
+      "notes": "与 compiler/physics.py 的 ROOF_FLIGHT 表逐项一致; 炮尾列越靠左、准星越靠右, 飞行时间越长"
+    },
+    {
+      "slug": "roof_fire_avz",
+      "name": {
+        "zh": "RoofFire 统一预约时刻",
+        "en": "AvZ2 RoofFire Lead"
+      },
+      "aliases": [
+        "387",
+        "roof fire"
+      ],
+      "tags": [
+        "cob",
+        "roof",
+        "avz2"
+      ],
+      "source": [
+        "05-tactics-to-avz2-cookbook.md#2.1 avz_cob_manager.cpp:L107,L286",
+        "05-tactics-to-avz2-cookbook.md#2.12 avz_cob_manager.h:L266"
+      ],
+      "value": 387,
+      "unit": "cs",
+      "formula": "AvZ2 aCobManager.RoofFire / RecoverRoofFire 由框架统一修正至 387 cs 预约 (GetRoofFlyTime 已内置高度差修正)",
+      "notes": "屋顶严禁用 Fire 硬减 373; GetRoofFlyTime(cobCol, dropCol) 精确查询"
+    },
+    {
+      "slug": "cob_arming",
+      "name": {
+        "zh": "玉米炮初始装填等待",
+        "en": "Cob Arming Delay"
+      },
+      "aliases": [
+        "500"
+      ],
+      "tags": [
+        "cob"
+      ],
+      "source": [
+        "01-entities-and-numbers.md#2.2 Plant.cpp:L423-L424"
+      ],
+      "value": 500,
+      "unit": "cs",
+      "formula": "种植后 STATE_COBCANNON_ARMING 的 mStateCountdown = 500, 之后转入 LOADING",
+      "notes": null
+    },
+    {
+      "slug": "cob_firing",
+      "name": {
+        "zh": "玉米炮发射蓄力",
+        "en": "Cob Firing Delay"
+      },
+      "aliases": [
+        "205",
+        "206"
+      ],
+      "tags": [
+        "cob"
+      ],
+      "source": [
+        "01-entities-and-numbers.md#2.2 Plant.cpp:L4509-L4513",
+        "02-spawning-refresh-and-board.md#2.3"
+      ],
+      "value": 205,
+      "unit": "cs",
+      "formula": "mShootingCounter = 206 递减至 1, 205 cs 后调用 Fire(); mTargetX = theTargetX - 47",
+      "notes": "点炮保护 mCobCannonCursorDelayCounter = 30"
+    },
+    {
+      "slug": "blast_radius_cob",
+      "name": {
+        "zh": "玉米炮爆炸半径",
+        "en": "Cob Blast Radius"
+      },
+      "aliases": [
+        "115",
+        "炮半径"
+      ],
+      "tags": [
+        "cob",
+        "cross_check"
+      ],
+      "source": [
+        "compiler/physics.py DEFAULT_BLAST",
+        "01-entities-and-numbers.md#2.2 Projectile.cpp:L613",
+        "01-entities-and-numbers.md#4.4"
+      ],
+      "value": 115,
+      "unit": "px (行范围 1)",
+      "formula": "KillAllZombiesInRadius(mRow, mPosX + 80, mPosY + 40, 115, 1, true, mDamageRangeFlags)",
+      "notes": "与 compiler/physics.py 的 DEFAULT_BLAST 一致; 爆炸中心 blastX = targetX - 7"
+    },
+    {
+      "slug": "blast_radius_doom",
+      "name": {
+        "zh": "毁灭菇爆炸半径",
+        "en": "Doom Blast Radius"
+      },
+      "aliases": [
+        "250",
+        "核半径"
+      ],
+      "tags": [
+        "ash",
+        "cross_check"
+      ],
+      "source": [
+        "compiler/physics.py DOOM_BLAST",
+        "01-entities-and-numbers.md#2.4 Plant.cpp:L1590,L4369-L4373"
+      ],
+      "value": 250,
+      "unit": "px (行范围 3)",
+      "formula": "KillAllZombiesInRadius(..., 250, 3, ...); 直径约 7 格",
+      "notes": "与 compiler/physics.py 的 DOOM_BLAST 一致"
+    },
+    {
+      "slug": "ash_damage",
+      "name": {
+        "zh": "灰烬伤害",
+        "en": "Ash Damage"
+      },
+      "aliases": [
+        "1800",
+        "灰烬口径"
+      ],
+      "tags": [
+        "ash",
+        "core",
+        "cross_check"
+      ],
+      "source": [
+        "compiler/physics.py ASH_DAMAGE",
+        "01-entities-and-numbers.md#2.3 Board.cpp:L9729-L9732 Zombie.cpp:L8633-L8641",
+        "analyzer/combat.py"
+      ],
+      "value": 1800,
+      "unit": "HP",
+      "formula": "狭义灰烬 (樱桃/毁灭菇/辣椒/玉米炮) ApplyBurn: 无视一/二类饰品秒杀本体 <1800 的僵尸, 对 >=1800 者 (巨人/僵王) 造成 1800 点 flags=18U 伤害",
+      "notes": "类灰烬 (土豆雷/窝瓜) TakeDamage(1800, 18U) 但无法无视一类饰品; 4 x 1800 = 7200 >= 6000 红眼 HP (收尾炮守恒口径); 与 compiler/physics.py 的 ASH_DAMAGE 一致"
+    },
+    {
+      "slug": "doom_crater",
+      "name": {
+        "zh": "毁灭菇弹坑",
+        "en": "Doom Crater"
+      },
+      "aliases": [
+        "弹坑",
+        "18000"
+      ],
+      "tags": [
+        "ash"
+      ],
+      "source": [
+        "01-entities-and-numbers.md#2.4 Plant.cpp:L1590,L4369-L4373",
+        "05-tactics-to-avz2-cookbook.md#2.6"
+      ],
+      "value": 18000,
+      "unit": "cs (180 s)",
+      "formula": "爆炸后弹坑 18000 cs 内不可复种; 白昼水路常按 (3,9)->(4,9)->(3,8)->(4,8) 四格轮转",
+      "notes": "核坑保护缺失时白天易与冰菇咖啡豆衔接冲突 (I-N-I 核后 2 s 刷波但咖啡豆 CD 未好)"
+    },
+    {
+      "slug": "ice_freeze_first",
+      "name": {
+        "zh": "寒冰菇首冻时长",
+        "en": "First Freeze Duration"
+      },
+      "aliases": [
+        "首冻",
+        "400~600"
+      ],
+      "tags": [
+        "ice"
+      ],
+      "source": [
+        "01-entities-and-numbers.md#2.4 Plant.cpp:L4256 Zombie.cpp:L8361-L8372",
+        "01-entities-and-numbers.md#1.1",
+        "compiler/physics.py _motion_windows"
+      ],
+      "value": [
+        400,
+        600
+      ],
+      "unit": "cs (未减速/已减速)",
+      "formula": "mIceTrapCounter = 400~600 随机 (已减速时 600); 同帧植物先结算, 僵尸 Update 立即减 1, 实效 399~599",
+      "notes": null
+    },
+    {
+      "slug": "ice_freeze_second",
+      "name": {
+        "zh": "寒冰菇二冻时长",
+        "en": "Second Freeze Duration"
+      },
+      "aliases": [
+        "二冻",
+        "300~400"
+      ],
+      "tags": [
+        "ice"
+      ],
+      "source": [
+        "01-entities-and-numbers.md#2.4",
+        "compiler/physics.py _motion_windows"
+      ],
+      "value": [
+        300,
+        400
+      ],
+      "unit": "cs (未减速/已减速)",
+      "formula": "第二次冰冻 300~400 (已减速 400), 实效 299~399; 水中 300",
+      "notes": null
+    },
+    {
+      "slug": "ice_chill_total",
+      "name": {
+        "zh": "减速总控",
+        "en": "Total Chill Duration"
+      },
+      "aliases": [
+        "2000",
+        "1999",
+        "总控"
+      ],
+      "tags": [
+        "ice",
+        "cross_check"
+      ],
+      "source": [
+        "01-entities-and-numbers.md#2.4",
+        "03-orbit-and-rhythm-theory.md#2.3.1",
+        "compiler/physics.py CHILL_CS"
+      ],
+      "value": 2000,
+      "unit": "cs",
+      "formula": "冻结 + 减速总时长 2000 cs, 实效 1999 (compiler/physics.py CHILL_CS = 2000 - 1)",
+      "notes": "交叉核对口径: mechanics 值 2000 对应 physics.CHILL_CS + 1 = 1999"
+    },
+    {
+      "slug": "ice_trap_board",
+      "name": {
+        "zh": "冻结水面与天空",
+        "en": "Board Ice Trap"
+      },
+      "aliases": [
+        "冰消珊瑚",
+        "300",
+        "mIceTrapCounter"
+      ],
+      "tags": [
+        "ice",
+        "flag_wave"
+      ],
+      "source": [
+        "02-spawning-refresh-and-board.md#3.6 Plant.cpp:L4257 Board.cpp:L4828,L4921",
+        "04-endless-tactics-and-defense.md#3.7"
+      ],
+      "value": 300,
+      "unit": "cs",
+      "formula": "寒冰菇生效置 mIceTrapCounter = 300; w20 珊瑚/空降在 mRiseFromGraveCounter = 200 触发时若 > 0 直接不生成 (冰消珊瑚/空降)",
+      "notes": "w20 刷新 200 cs 后出三人组; 珊瑚破土 50 cs; 空降下落同蹦极 (200 + 375~394 cs 可冰/可炸窗口)"
+    },
+    {
+      "slug": "coffee_wake",
+      "name": {
+        "zh": "咖啡豆唤醒耗时",
+        "en": "Coffee Bean Wake Delay"
+      },
+      "aliases": [
+        "199",
+        "298",
+        "299"
+      ],
+      "tags": [
+        "ice",
+        "day"
+      ],
+      "source": [
+        "01-entities-and-numbers.md#2.4 Plant.cpp:L415,L4436",
+        "03-orbit-and-rhythm-theory.md#2.3.1",
+        "02-spawning-refresh-and-board.md#6.3"
+      ],
+      "value": 199,
+      "unit": "cs",
+      "formula": "放下到完成唤醒 199 cs (开始唤醒 100 cs); 白昼点冰等效提前量 298/299 cs (咖啡豆编号小于蘑菇时同帧结算缩短 1 cs)",
+      "notes": "栈位交接: 咖啡豆与寒冰菇相对栈位不同会导致 Ice3 交接生效总时长相差 1 cs"
+    },
+    {
+      "slug": "imitator_transform",
+      "name": {
+        "zh": "模仿者变身耗时",
+        "en": "Imitator Transform Delay"
+      },
+      "aliases": [
+        "320",
+        "419"
+      ],
+      "tags": [
+        "imitator"
+      ],
+      "source": [
+        "01-entities-and-numbers.md#2.4 Plant.cpp:L296,L4480-L4502",
+        "03-orbit-and-rhythm-theory.md#2.3.1"
+      ],
+      "value": 320,
+      "unit": "cs",
+      "formula": "mStateCountdown = 200 + 变身动画 120 = 320 (编号小于目标植物时同帧 -1 cs); 夜间模仿冰 419/420 cs",
+      "notes": null
+    },
+    {
+      "slug": "ice1_window",
+      "name": {
+        "zh": "ICE1 冰生效窗口",
+        "en": "ICE1 Window"
+      },
+      "aliases": [
+        "ICE1",
+        "冻撑杆"
+      ],
+      "tags": [
+        "ice_tier"
+      ],
+      "source": [
+        "03-orbit-and-rhythm-theory.md#2.4 《冰代奏》",
+        "05-tactics-to-avz2-cookbook.md#2.5"
+      ],
+      "value": "226~601",
+      "unit": "cs (常用 360)",
+      "formula": "本波 226~601 cs 冰生效, 冻住撑杆并拖延巨人; 不改变激活时机亦不影响下波",
+      "notes": "无冰瓜 207 cs 分支的 PPI 波以 295 炮 + 295 冰同步生效"
+    },
+    {
+      "slug": "ice2",
+      "name": {
+        "zh": "ICE2 冻投掷巨人",
+        "en": "ICE2 Freeze Throwing Giant"
+      },
+      "aliases": [
+        "ICE2"
+      ],
+      "tags": [
+        "ice_tier"
+      ],
+      "source": [
+        "03-orbit-and-rhythm-theory.md#2.4",
+        "05-tactics-to-avz2-cookbook.md#2.5"
+      ],
+      "value": [
+        105,
+        210
+      ],
+      "unit": "cs (炮后延迟, 原速/减速)",
+      "formula": "原速不晚于炮后 105 cs, 减速不晚于炮后 210 cs 冻住正在投掷的巨人",
+      "notes": "因解冻不一无法常规拦截, 需配合下一波 PSD 瞬杀"
+    },
+    {
+      "slug": "ice3",
+      "name": {
+        "zh": "ICE3 取消投鬼",
+        "en": "ICE3 Cancel Imp Throw"
+      },
+      "aliases": [
+        "ICE3",
+        "106",
+        "211"
+      ],
+      "tags": [
+        "ice_tier",
+        "core"
+      ],
+      "source": [
+        "03-orbit-and-rhythm-theory.md#2.4 《冰代奏》",
+        "01-entities-and-numbers.md#3.3 Zombie.cpp:L2029-L2249",
+        "02-spawning-refresh-and-board.md#6.3",
+        "05-tactics-to-avz2-cookbook.md#2.2 avz_memory.h:L85"
+      ],
+      "value": [
+        106,
+        211
+      ],
+      "unit": "cs (炮后冻结生效, 原速/减速)",
+      "formula": "冻结窗口穿过投掷动画进度 0.74 (第 105/210 cs) 当帧取消小鬼生成, 巨人解冻后收手重投; 比 ICE2 额外拖延 284 cs",
+      "notes": "1 cs 严格窗口; AvZ1 Ice3() 内部多延迟 1 cs 故传 318+105-298, AvZ2 AIce3(298) 传 318+106-298; 106 cs 拦截 bug: 小鬼栈位低于巨人时该帧坐标未初始化, +107/+212 起稳定; AIce3 源码实际容差 <= 3 cs"
+    },
+    {
+      "slug": "ice4",
+      "name": {
+        "zh": "ICE4 取消锤击",
+        "en": "ICE4 Cancel Smash"
+      },
+      "aliases": [
+        "ICE4",
+        "134"
+      ],
+      "tags": [
+        "ice_tier"
+      ],
+      "source": [
+        "03-orbit-and-rhythm-theory.md#2.4 《时空贴》",
+        "01-entities-and-numbers.md#3.3"
+      ],
+      "value": [
+        134,
+        266
+      ],
+      "unit": "cs (垫材种植后, 原速/减速)",
+      "formula": "垫材种植后 134 cs (减速 266 cs) 冰生效, 利用同类 bug 取消巨人锤击, 解冻后收手重锤",
+      "notes": "早期《时空贴》已有记录, 当前仅半成品载体"
+    },
+    {
+      "slug": "giant_smash",
+      "name": {
+        "zh": "巨人砸击周期",
+        "en": "Giant Smash Cycle"
+      },
+      "aliases": [
+        "207",
+        "413",
+        "砸击"
+      ],
+      "tags": [
+        "giant",
+        "cross_check"
+      ],
+      "source": [
+        "01-entities-and-numbers.md#5.2 Zombie_gargantuar.reanim Zombie.cpp:L2034,L2247",
+        "analyzer/combat.py SMASH_CS",
+        "analyzer/combat.py CHILLED_SMASH_CS"
+      ],
+      "value": [
+        207,
+        413
+      ],
+      "unit": "cs (原速/减速)",
+      "formula": "anim_smash 71/33 @ 16/8 fps 完整周期; 进度 0.64 砸击 (133/265 cs), 事件后收势 74/148 cs",
+      "notes": "垫材拖延基准: 不减速巨人第 133 cs 压扁垫材、207 cs 恢复行走; 全程减速 265/413; 与 analyzer/combat.py 的 SMASH_CS/CHILLED_SMASH_CS 一致"
+    },
+    {
+      "slug": "imp_throw",
+      "name": {
+        "zh": "巨人投小鬼",
+        "en": "Giant Imp Throw"
+      },
+      "aliases": [
+        "投鬼",
+        "扔小鬼",
+        "105",
+        "210"
+      ],
+      "tags": [
+        "giant",
+        "core"
+      ],
+      "source": [
+        "01-entities-and-numbers.md#3.3 Zombie.cpp:L2137-L2195,L2211,L2252-L2268",
+        "01-entities-and-numbers.md#5.2",
+        "compiler/physics.py _imp_arcs"
+      ],
+      "value": [
+        105,
+        210
+      ],
+      "unit": "cs (投掷动画内生成小鬼时刻, 原速/减速)",
+      "formula": "投掷条件 mHasObject && mBodyHealth < mBodyMaxHealth/2 && mPosX > 400; 进度穿 0.74 生成小鬼: mPosX = 巨人 - 133, mAltitude = 88, mVelX = 3.0, mVelZ = 0.5*(dist/3.0)*0.05; 平地 dist 下限 40, dist>140 再随机减 [0,100]; 屋顶 dist 减 180 下限 -140",
+      "notes": "投掷动画完整周期 142/284 cs (anim_throw 104/34 @ 24/12 fps); 295 cs 前激活会导致小鬼于 401 cs 前落地计入刷新血量"
+    },
+    {
+      "slug": "imp_blood_boundary",
+      "name": {
+        "zh": "小鬼计血临界",
+        "en": "Imp Blood Count Boundary"
+      },
+      "aliases": [
+        "295",
+        "296"
+      ],
+      "tags": [
+        "refresh",
+        "giant"
+      ],
+      "source": [
+        "02-spawning-refresh-and-board.md#4.2 《刷新导论》",
+        "03-orbit-and-rhythm-theory.md#1.2"
+      ],
+      "value": 295,
+      "unit": "cs",
+      "formula": "295 cs 及以前激活导致小鬼在 401 cs 判定前出生计入本波剩余血量; 296 cs 起不再拖累 (PP 意外率 1.088% -> 0.723%)",
+      "notes": "小鬼计入本波 mFromWave 刷新血量, 蹦极与伴舞不计入"
+    },
+    {
+      "slug": "air_intercept",
+      "name": {
+        "zh": "原速空炸拦截窗口",
+        "en": "Air Intercept Window"
+      },
+      "aliases": [
+        "PD",
+        "空炸",
+        "+107"
+      ],
+      "tags": [
+        "giant",
+        "cob"
+      ],
+      "source": [
+        "03-orbit-and-rhythm-theory.md#2.3.2 《复合运算》",
+        "05-tactics-to-avz2-cookbook.md#2.4"
+      ],
+      "value": "+107~+128",
+      "unit": "cs (相对激活炮)",
+      "formula": "巨人投掷后 106 cs 生成小鬼, 受坐标系 bug 影响最早 +107 cs 才可伤; 典型 PEC28 (+110, 7.7) / PE最后之作 (+107, 7.625)",
+      "notes": "D 禁炸本波红眼 (防触发投掷), 仅炸本行与下行小鬼 (屋顶风炮除外); 早于 +107 空炸扑空"
+    },
+    {
+      "slug": "air_intercept_chilled",
+      "name": {
+        "zh": "减速空炸拦截窗口",
+        "en": "Chilled Air Intercept Window"
+      },
+      "aliases": [
+        "减速空炸",
+        "+215"
+      ],
+      "tags": [
+        "giant",
+        "cob"
+      ],
+      "source": [
+        "05-tactics-to-avz2-cookbook.md#2.4"
+      ],
+      "value": "+215~+225",
+      "unit": "cs (相对激活炮)",
+      "formula": "减速态投掷耗时拉长, D 延迟推至 +215~+225 cs, 落点左收 (典型 PEC28 (+225, 7.3625) / PE半场12 (+220, 8.2))",
+      "notes": "尾炸 dd 清后场: 减速态 P + 349 cs 轰 (1/5, 2.425), 覆盖 1-3 列小鬼与矿工"
+    },
+    {
+      "slug": "dancer_summon",
+      "name": {
+        "zh": "舞王召唤时刻",
+        "en": "Dancer Summon Timing"
+      },
+      "aliases": [
+        "召唤",
+        "342"
+      ],
+      "tags": [
+        "dancer",
+        "cross_check"
+      ],
+      "source": [
+        "01-entities-and-numbers.md#3.3 Zombie.cpp:L582-L588,L2938,L2952,L2968",
+        "compiler/physics.py SUMMON"
+      ],
+      "value": 342,
+      "unit": "cs",
+      "formula": "出场滑步 300 + Rand(12) cs 后 anim_point 42 cs 播完召唤 4 名伴舞; SUMMON = 300 + 42",
+      "notes": "与 compiler/physics.py 的 SUMMON 常量一致; 召唤后 HOLD 200 cs; 伴舞破土 150 cs"
+    },
+    {
+      "slug": "backup_rise",
+      "name": {
+        "zh": "伴舞破土时长",
+        "en": "Backup Dancer Rise"
+      },
+      "aliases": [
+        "150",
+        "破土"
+      ],
+      "tags": [
+        "dancer",
+        "cross_check"
+      ],
+      "source": [
+        "01-entities-and-numbers.md#3.3 Zombie.cpp:L2793-L2795,L2885",
+        "compiler/physics.py RISE_CS"
+      ],
+      "value": 150,
+      "unit": "cs",
+      "formula": "伴舞 h 从 -200 线性增至 0, 历时 150 cs; 出土免疫态 State() == 50",
+      "notes": "与 compiler/physics.py 的 RISE_CS 一致; 已在上升的伴舞不受新冰影响"
+    },
+    {
+      "slug": "backup_no_eat_wave",
+      "name": {
+        "zh": "防伴舞啃超前置最晚波长",
+        "en": "Backup No-eat Wavelength"
+      },
+      "aliases": [
+        "664",
+        "669"
+      ],
+      "tags": [
+        "dancer"
+      ],
+      "source": [
+        "00-glossary.md#僵尸实体四向对照",
+        "03-orbit-and-rhythm-theory.md#2.3.2",
+        "03-orbit-and-rhythm-theory.md#6.1"
+      ],
+      "value": 664,
+      "unit": "cs",
+      "formula": "无垫下伴舞不啃超前置炮的最晚激活波长; 旧称 669 波系 Wiki 笔误, 规范值 664",
+      "notes": "无垫伴舞最晚拦截 D 为 492 cs"
+    },
+    {
+      "slug": "activate_window",
+      "name": {
+        "zh": "刷新激活窗口",
+        "en": "Activation Window"
+      },
+      "aliases": [
+        "L-200"
+      ],
+      "tags": [
+        "refresh",
+        "core"
+      ],
+      "source": [
+        "03-orbit-and-rhythm-theory.md#1.2",
+        "00-glossary.md#核心机制与战术原语"
+      ],
+      "value": "t_act <= L - 200",
+      "unit": "cs",
+      "formula": "目标波长 L 下, 激活操作生效时刻不得晚于 L - 200 (L = 601 时 t_act <= 401)",
+      "notes": "偏晚产生刷新延迟; 冰波中分离操作意外在 L - 200 前达标则提前触发刷新 (分离意外)"
+    },
+    {
+      "slug": "pole_full_damage",
+      "name": {
+        "zh": "最早全伤撑杆激活",
+        "en": "Earliest Full-damage Pole Activation"
+      },
+      "aliases": [
+        "359",
+        "精准之舞"
+      ],
+      "tags": [
+        "anchor"
+      ],
+      "source": [
+        "03-orbit-and-rhythm-theory.md#2.3.2 《复合运算》",
+        "00-glossary.md#僵尸实体四向对照"
+      ],
+      "value": 359,
+      "unit": "cs",
+      "formula": "359 cs 为最早全伤撑杆的激活时机; 此时伴舞已召唤, 需配合 D 收",
+      "notes": "跳跃动画 180/359 cs (anim_jump 50/43 @ 24/12 fps); 341 cs 后撑杆可伤大幅下降"
+    },
+    {
+      "slug": "dancer_guard",
+      "name": {
+        "zh": "防舞王最晚激活",
+        "en": "Dancer Guard Activation"
+      },
+      "aliases": [
+        "318",
+        "341"
+      ],
+      "tags": [
+        "dancer",
+        "anchor"
+      ],
+      "source": [
+        "03-orbit-and-rhythm-theory.md#2.3.2 《复合运算》",
+        "01-entities-and-numbers.md#3.4"
+      ],
+      "value": [
+        318,
+        341
+      ],
+      "unit": "cs (有超前置/无超前置)",
+      "formula": "318 = 有超前置炮时舞王不召唤的最晚激活 (舞王最早 319 触碰超前置炮并召唤); 341 = 无超前置时",
+      "notes": "P <= 318 收舞王, D >= 359 收撑杆 (PD 炸实约束); 9 列垫舞王最晚全垫 199 cs (小喷 195) 放置"
+    },
+    {
+      "slug": "wave_ice_boundary",
+      "name": {
+        "zh": "冰波与加速波分界",
+        "en": "Ice/Fast Wave Boundary"
+      },
+      "aliases": [
+        "ice wave boundary",
+        "冰波分界",
+        "波次二分"
+      ],
+      "tags": [
+        "rhythm",
+        "core"
+      ],
+      "source": [
+        "03-orbit-and-rhythm-theory.md#1.3",
+        "03-orbit-and-rhythm-theory.md#4.1",
+        "00-glossary.md#核心机制与战术原语"
+      ],
+      "value": 600,
+      "unit": "cs",
+      "formula": "用冰 >600 cs 后激活为冰波 (变奏冰, 波长 >=1150 cs); <=600 cs 内激活或无冰为加速波 (代奏冰, 波长 <=950 cs)",
+      "notes": "2025 公理: 任何一波必为冰波或加速波, 不存在第三类"
+    },
+    {
+      "slug": "base_load",
+      "name": {
+        "zh": "基础运算量需求",
+        "en": "Base Load Requirement"
+      },
+      "aliases": [
+        "运算量",
+        "BaseLoad"
+      ],
+      "tags": [
+        "rhythm"
+      ],
+      "source": [
+        "03-orbit-and-rhythm-theory.md#3.1",
+        "00-glossary.md#核心机制与战术原语"
+      ],
+      "value": 2,
+      "unit": "运算量/波",
+      "formula": "sum(base op weights) >= 2 per wave; TotalLoad = BaseLoad + ExtraLoad; D/S/热过渡属 ExtraLoad 不计入基础刷新",
+      "notes": "IO 达刷新阈值时折算 1; 特定极速无巨人组合 +1S 单边加速即稳"
+    },
+    {
+      "slug": "equivalence",
+      "name": {
+        "zh": "算子等效兑换",
+        "en": "Operator Equivalence"
+      },
+      "aliases": [
+        "1N2P",
+        "等效"
+      ],
+      "tags": [
+        "rhythm"
+      ],
+      "source": [
+        "03-orbit-and-rhythm-theory.md#3.1.2 《节奏体系》《变代奏体系总结》"
+      ],
+      "value": "1 N ~= 2 P ~= P + A; 1 N ~= PP ~= AA'a",
+      "unit": "运算量",
+      "formula": "N 仅当释放位置覆盖 >=4 行; 边路释放降格 1 P; A'a 组合略弱于 1 P (防窝瓜索敌偏差)",
+      "notes": "N/A 替代 P 硬前置: 前场须有无冰道空位, 白昼保护释放与唤醒, 黑夜考虑弹坑与无存冰能力"
+    },
+    {
+      "slug": "refresh_contribution_formula",
+      "name": {
+        "zh": "刷新贡献公式",
+        "en": "Refresh Contribution Formula"
+      },
+      "aliases": [
+        "刷新贡献"
+      ],
+      "tags": [
+        "refresh"
+      ],
+      "source": [
+        "02-spawning-refresh-and-board.md#4.2 《刷新导论》",
+        "03-orbit-and-rhythm-theory.md#3.1.3"
+      ],
+      "value": "贡献 = 出怪权重 x 刷新计算血量 / 10000",
+      "unit": "x10000",
+      "formula": "刷新计算血量 = 本体 + 一类防具 + 二类防具 x 0.2 + 飞行血量; 重点: 红眼 60 (旗帜波权重 6000), 白眼 45, 铁桶 41.1, 橄榄 33.4, 冰车 27, 铁门 17.15, 投篮 12.75, 撑杆 10",
+      "notes": "蹦极、伴舞、魅惑、濒死与衍生体不计入; 小鬼计入其所属巨人波"
+    },
+    {
+      "slug": "flag_offset",
+      "name": {
+        "zh": "旗帜波出生右移",
+        "en": "Flag Wave Spawn Offset"
+      },
+      "aliases": [
+        "40",
+        "右移"
+      ],
+      "tags": [
+        "spawn",
+        "cross_check"
+      ],
+      "source": [
+        "02-spawning-refresh-and-board.md#3.1 Zombie.cpp:L91,L162-L165",
+        "03-orbit-and-rhythm-theory.md#5.1",
+        "compiler/physics.py FLAG_SHIFT"
+      ],
+      "value": 40,
+      "unit": "px (0.5 列)",
+      "formula": "旗帜波除巨人/冰车/投篮/撑杆/雪橇外, 出生点统一 +40 px 右移",
+      "notes": "与 compiler/physics.py 的 FLAG_SHIFT 一致; w10 激活须考虑右移的半格差"
+    },
+    {
+      "slug": "giga_flag_weight",
+      "name": {
+        "zh": "旗帜波红眼权重",
+        "en": "Giga Flag Wave Weight"
+      },
+      "aliases": [
+        "6000",
+        "红眼权重"
+      ],
+      "tags": [
+        "spawn",
+        "flag_wave"
+      ],
+      "source": [
+        "02-spawning-refresh-and-board.md#3.3 Board.cpp:L2492-L2507",
+        "03-orbit-and-rhythm-theory.md#5.1 《刷新导论》"
+      ],
+      "value": 6000,
+      "unit": "权重",
+      "formula": "红眼出怪权重 1000 -> 旗帜波 6000; 非旗帜波全轮累计上限 10f~110f: 1->50; 旗帜波单波上限 14f~100f: 1->50",
+      "notes": "w10/w20 首先固定 1 旗帜 + 8 普僵再按权重补足"
+    },
+    {
+      "slug": "giga_gate_flags",
+      "name": {
+        "zh": "红眼出场门槛",
+        "en": "Giga Gate Flags"
+      },
+      "aliases": [
+        "10f",
+        "红眼门槛"
+      ],
+      "tags": [
+        "spawn"
+      ],
+      "source": [
+        "02-spawning-refresh-and-board.md#3.2 Challenge.cpp:L2525"
+      ],
+      "value": 10,
+      "unit": "f (已完成旗帜数)",
+      "formula": "GetSurvivalFlagsCompleted() < 10 时抽到红眼跳过重抽 (前 5 轮不出红眼)",
+      "notes": "红眼最早波次 mFirstAllowedWave = 15 (动态可提前至 1)"
+    },
+    {
+      "slug": "spawn_capacity",
+      "name": {
+        "zh": "每轮出怪种类容量",
+        "en": "Zombie Type Capacity"
+      },
+      "aliases": [
+        "容量"
+      ],
+      "tags": [
+        "spawn"
+      ],
+      "source": [
+        "02-spawning-refresh-and-board.md#3.2 Challenge.cpp:L2503-L2534"
+      ],
+      "value": "min(mSurvivalStage + 1, 9)",
+      "unit": "种",
+      "formula": "mSurvivalStage = 选卡时已完成 flag 数 / 2; 第 0 轮固定准许普/路/桶; >=8 轮时 b = 9",
+      "notes": "单怪入选概率 b/a; DE a=18 -> 红眼关占比 50%"
+    },
+    {
+      "slug": "saturation_flags",
+      "name": {
+        "zh": "出怪难度饱和旗帜数",
+        "en": "Difficulty Saturation Flags"
+      },
+      "aliases": [
+        "47f",
+        "85f",
+        "109f",
+        "126f"
+      ],
+      "tags": [
+        "spawn"
+      ],
+      "source": [
+        "02-spawning-refresh-and-board.md#3.4 《出怪机制》"
+      ],
+      "value": "47f / 85f / 109f / 126f",
+      "unit": "f",
+      "formula": "47f 阶数不再限制; 85f 级别上限无实际约束; 109f 红眼 50 只上限失效 (变速临界); 126f 任何随机分支完全解除",
+      "notes": null
+    },
+    {
+      "slug": "sun_fall_formula",
+      "name": {
+        "zh": "自然阳光间隔公式",
+        "en": "Natural Sun Interval"
+      },
+      "aliases": [
+        "天降阳光"
+      ],
+      "tags": [
+        "economy"
+      ],
+      "source": [
+        "02-spawning-refresh-and-board.md#2.4.1 GameConstants.h:L44-L46 Board.cpp:L5340-L5341"
+      ],
+      "value": "min(950, 425 + n x 10) + Rand(275)",
+      "unit": "cs",
+      "formula": "初始倒计时 RandRangeInt(425, 700); 落点横坐标 [100, 649], 初始纵坐标 60; 夜间场地 (NE/FE/ME) 不掉落自然阳光",
+      "notes": "n 为已掉落数 mNumSunsFallen"
+    },
+    {
+      "slug": "eat_tick",
+      "name": {
+        "zh": "啃食伤害节拍",
+        "en": "Zombie Eating Rate"
+      },
+      "aliases": [
+        "啃食"
+      ],
+      "tags": [
+        "combat"
+      ],
+      "source": [
+        "01-entities-and-numbers.md#3.3 Zombie.h:L31-L32 Zombie.cpp:L7015-L7027"
+      ],
+      "value": "4 HP / 4 cs",
+      "unit": "HP per cs",
+      "formula": "DAMAGE_PER_EAT = TICKS_BETWEEN_EATS = 4; 正常 100 HP/s; 减时隔帧跳过 (mZombieAge % 2 == 1) 等效 50 HP/s",
+      "notes": "啃食/碾压/砸击要求 GetRectOverlap >= 20"
+    },
+    {
+      "slug": "zomboni_ice_trail",
+      "name": {
+        "zh": "冰车冰道持续",
+        "en": "Zomboni Ice Trail Duration"
+      },
+      "aliases": [
+        "冰道",
+        "3000"
+      ],
+      "tags": [
+        "zomboni"
+      ],
+      "source": [
+        "01-entities-and-numbers.md#3.3 Zombie.cpp:L3909-L3943",
+        "02-spawning-refresh-and-board.md#2.4.2"
+      ],
+      "value": 3000,
+      "unit": "cs",
+      "formula": "anIceX = mPosX + 118 (屋顶下限 500, 其余 25); 无冰道 (mIceTimer) 禁止雪橇出场; 辣椒清冰道 mIceTimer[row] = 20",
+      "notes": "NE 无冰车 (冰道覆盖墓碑后无法种植墓碑吞噬者)"
+    },
+    {
+      "slug": "jack_box_countdown",
+      "name": {
+        "zh": "小丑开盒倒计时",
+        "en": "Jack-in-the-box Countdown"
+      },
+      "aliases": [
+        "开盒",
+        "110"
+      ],
+      "tags": [
+        "jack"
+      ],
+      "source": [
+        "01-entities-and-numbers.md#3.3 Zombie.cpp:L427-L441,L1979-L2026",
+        "01-entities-and-numbers.md#5.4"
+      ],
+      "value": 110,
+      "unit": "cs",
+      "formula": "倒计时公式 aDistance = 450 + Rand(300), mPhaseCounter = int(aDistance / mVelX) x 2; 开盒到爆炸固定 110 cs",
+      "notes": "开盒态免疫冰冻与黄油, 减速不延缓开盒倒计时 (动画 pop 58/115 cs); 爆炸半径对僵尸 115 / 对植物 90"
+    },
+    {
+      "slug": "jack_early_pop",
+      "name": {
+        "zh": "小丑早爆概率",
+        "en": "Jack Early Pop"
+      },
+      "aliases": [
+        "早爆",
+        "1/20"
+      ],
+      "tags": [
+        "jack"
+      ],
+      "source": [
+        "01-entities-and-numbers.md#3.3 Zombie.cpp:L427-L441",
+        "04-endless-tactics-and-defense.md#3.3"
+      ],
+      "value": "1/20 (5%)",
+      "unit": "概率",
+      "formula": "早爆将 aDistance /= 3 (150~249 px), 刷新后 4.4~7.54 s 开盒; 晚爆约 95%: 13.22~22.75 s",
+      "notes": "控丑断链主因: 极速关刷新快过咖啡豆 CD (750 cs)"
+    },
+    {
+      "slug": "bungee_drop",
+      "name": {
+        "zh": "蹦极下落与抓取",
+        "en": "Bungee Drop Timing"
+      },
+      "aliases": [
+        "375",
+        "394",
+        "63"
+      ],
+      "tags": [
+        "bungee"
+      ],
+      "source": [
+        "01-entities-and-numbers.md#3.3 Zombie.cpp:L230-L240,L1222-L1330",
+        "02-spawning-refresh-and-board.md#3.6",
+        "04-endless-tactics-and-defense.md#3.5"
+      ],
+      "value": "下落 375~394 / 滞留 300 / 抓取 63 (全程减速 125)",
+      "unit": "cs",
+      "formula": "初始高度 3000~3150, 每 cs 降 8; 376 cs 起可受冰; 非被抓植物比被抓植物多一段抓取攻击时间 (原速 +63 / 减速 +125 cs)",
+      "notes": "一冰下被抓植物有效窗口 699 cs, 非被抓 824 cs; 冰杀 20 HP = 1 单位, 蹦极 450 血 = 22.5 单位"
+    },
+    {
+      "slug": "coral_delay",
+      "name": {
+        "zh": "w20 三人组延迟",
+        "en": "Coral/Airdrop Delay"
+      },
+      "aliases": [
+        "200",
+        "珊瑚延迟"
+      ],
+      "tags": [
+        "flag_wave"
+      ],
+      "source": [
+        "02-spawning-refresh-and-board.md#3.6 Board.cpp:L5071-L5074",
+        "02-spawning-refresh-and-board.md#7"
+      ],
+      "value": 200,
+      "unit": "cs",
+      "formula": "每轮 w20 执行 SpawnZombieWave 时设 mRiseFromGraveCounter = 200; 200 cs 后调用三人组生成 (PE/FE 珊瑚、RE/ME 空降、NE 墓碑)",
+      "notes": "mIceTrapCounter > 0 (冰消) 直接不生成; 空降可被叶子保护伞弹走"
+    },
+    {
+      "slug": "coral_rise",
+      "name": {
+        "zh": "珊瑚破土时长",
+        "en": "Coral Rise Duration"
+      },
+      "aliases": [
+        "50",
+        "珊瑚"
+      ],
+      "tags": [
+        "flag_wave"
+      ],
+      "source": [
+        "00-glossary.md#无尽场地缩写",
+        "04-endless-tactics-and-defense.md#3.7 《珊瑚与空降》"
+      ],
+      "value": 50,
+      "unit": "cs",
+      "formula": "珊瑚出水用时 50 cs; 炮消珊瑚取 ATime(20, -150) 轰 (4, 7.5875)",
+      "notes": "PE/FE 珊瑚位置 col 5..8 (6..9 列) row 2..3 (3..4 路); RE/ME 空降位置 col 4..8 (5..9 列) row 0..4 (1..5 路)"
+    },
+    {
+      "slug": "fog_blover",
+      "name": {
+        "zh": "三叶草吹雾时长",
+        "en": "Blover Fog Clear Duration"
+      },
+      "aliases": [
+        "4000",
+        "吹雾"
+      ],
+      "tags": [
+        "fog"
+      ],
+      "source": [
+        "02-spawning-refresh-and-board.md#2.4.3 Plant.cpp:L4320 Board.cpp:L5782",
+        "02-spawning-refresh-and-board.md#8"
+      ],
+      "value": 4000,
+      "unit": "cs",
+      "formula": "触发时 mFogBlownCountDown = 4000 (内存偏移 0x5D4); 4000->2000 雾向右退开每帧减淡 40, 1999->0 按 EASE_OUT 回卷每帧回浓 1 (正常 3)",
+      "notes": "Wiki 旧记 2400 cs; 自动除雾时机 countdown - 100 < 1556 且三叶草就绪"
+    },
+    {
+      "slug": "rhythm_day_period",
+      "name": {
+        "zh": "白天节奏周期域",
+        "en": "Day Rhythm Period"
+      },
+      "aliases": [
+        "白天节奏",
+        "P 系周期"
+      ],
+      "tags": [
+        "rhythm"
+      ],
+      "source": [
+        "03-orbit-and-rhythm-theory.md#1.3 《节奏命名体系修正方案(2025-08-30)》",
+        "00-glossary.md#节奏家族对照"
+      ],
+      "value": "3000~3600 cs (30~36 s)",
+      "unit": "cs",
+      "formula": "以玉米炮冷却 3475 cs 为锚点 (34.75~36 s, 弹性 30~36 s); P/S/D/I 系周期域",
+      "notes": "白天节奏与夜晚节奏仅为周期域惯称, 不绑定游戏场景"
+    },
+    {
+      "slug": "rhythm_night_period",
+      "name": {
+        "zh": "夜晚节奏周期域",
+        "en": "Night Rhythm Period"
+      },
+      "aliases": [
+        "夜晚节奏",
+        "N 系周期"
+      ],
+      "tags": [
+        "rhythm"
+      ],
+      "source": [
+        "03-orbit-and-rhythm-theory.md#1.3"
+      ],
+      "value": "4800~5400 cs (48~54 s)",
+      "unit": "cs",
+      "formula": "以卡片冷却 5000 cs 为锚点 (约 50 s, 弹性 48~54 s); C/A/N 系周期域",
+      "notes": "双冰硬闭合条件: T >= 5000 cs (夜晚无法存冰)"
+    }
+  ]
+}

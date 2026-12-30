@@ -1,0 +1,108 @@
+{
+  "meta": {
+    "kind": "topics",
+    "usage": "avz-agent brief 展示主题导航; avz-agent ref --topic <主题> 按主题批量查表",
+    "schema_note": "entries 引用 plants/zombies/mechanics 三表的规范 slug (零悬空引用); recommended_commands 为推荐查询示例"
+  },
+  "entries": [
+    {
+      "slug": "core_redlines",
+      "title": "核心红线与常量锁死",
+      "summary": "禁止编造的机制常量: 最短波长、刷新判定、灰烬口径、运算量与啃食节拍等推演基石",
+      "entries": ["refresh", "wave_min", "cob_cd", "ash_damage", "eat_tick", "activate_window", "base_load", "flag_offset", "refresh_contribution_formula"],
+      "recommended_commands": [
+        "avz-agent ref refresh wave_min -f value formula",
+        "avz-agent ref cob_cd ash_damage -f value unit notes",
+        "avz-agent ref 巨人 -f hp special"
+      ]
+    },
+    {
+      "slug": "ash_and_cob",
+      "title": "灰烬与炮输出",
+      "summary": "狭义/类灰烬植物与玉米加农炮的伤害口径、爆炸半径、装填与飞行时间",
+      "entries": ["cob_cannon", "cherry_bomb", "doom_shroom", "jalapeno", "squash", "potato_mine", "ash_damage", "blast_radius_cob", "blast_radius_doom", "doom_crater", "cob_cd", "cob_flight", "cob_arming", "cob_firing", "equivalence"],
+      "recommended_commands": [
+        "avz-agent ref cherry_bomb doom_shroom jalapeno -f sun cd dmg lead range",
+        "avz-agent ref 玉米炮 -f cd lead interval notes",
+        "avz-agent ref cob_flight -f value formula notes"
+      ]
+    },
+    {
+      "slug": "ice_and_stall",
+      "title": "冰控与拖延",
+      "summary": "寒冰菇/咖啡豆/模仿者的冻结分级 ICE1-ICE4、存冰唤醒时序与冰波判定",
+      "entries": ["ice_shroom", "coffee_bean", "imitator", "ice_freeze_first", "ice_freeze_second", "ice_chill_total", "ice_trap_board", "coffee_wake", "imitator_transform", "ice1_window", "ice2", "ice3", "ice4", "wave_ice_boundary"],
+      "recommended_commands": [
+        "avz-agent ref ice3 ice4 -f value unit notes",
+        "avz-agent ref 冰 -f cd lead notes",
+        "avz-agent ref coffee_wake -f value formula"
+      ]
+    },
+    {
+      "slug": "giants_and_imp",
+      "title": "巨人与小鬼拦截",
+      "summary": "红眼/白眼的砸击与投鬼时序、小鬼落点计血与空炸/尾炸拦截窗口",
+      "entries": ["giga", "garg", "imp", "giant_smash", "imp_throw", "imp_blood_boundary", "air_intercept", "air_intercept_chilled", "squash", "pumpkin", "tall_nut", "giga_flag_weight", "giga_gate_flags"],
+      "recommended_commands": [
+        "avz-agent ref giga garg -f hp speed special",
+        "avz-agent ref imp_throw air_intercept -f value formula",
+        "avz-agent calc hp-chunk giga 550 --snow"
+      ]
+    },
+    {
+      "slug": "special_zombies",
+      "title": "特殊僵尸应对",
+      "summary": "舞王/伴舞/冰车/矿工/海豚/小丑/蹦极/投篮/气球等特殊单位的机制与反制植物",
+      "entries": ["dancing", "backup", "dolphin", "digger", "zomboni", "pole", "jack_in_the_box", "bungee", "catapult", "balloon", "pogo", "snorkel", "ladder", "football", "jack_box_countdown", "jack_early_pop", "bungee_drop", "zomboni_ice_trail", "umbrella_leaf", "blover", "cattail", "spikeweed", "spikerock", "magnet_shroom", "dancer_summon", "dancer_guard", "backup_rise", "backup_no_eat_wave"],
+      "recommended_commands": [
+        "avz-agent ref dancing backup -f special notes",
+        "avz-agent ref 冰车 小丑 -f hp immune special",
+        "avz-agent ref dancer_guard backup_no_eat_wave -f value formula"
+      ]
+    },
+    {
+      "slug": "rhythm_and_refresh",
+      "title": "节奏与刷新",
+      "summary": "刷新状态机全链路: 判定阈值、旗帜前/终波倒计时、大波预警、轮间过场与节奏周期域",
+      "entries": ["refresh", "wave_min", "activate_window", "wave_ice_boundary", "refresh_contribution_formula", "prewave_flag_countdown", "huge_wave_countdown", "first_wave_countdown", "repick_wave_countdown", "final_wave_countdown", "round_transition", "next_stage_counter", "imp_blood_boundary", "cob_cd", "base_load", "equivalence", "rhythm_day_period", "rhythm_night_period"],
+      "recommended_commands": [
+        "avz-agent help rhythm",
+        "avz-agent ref refresh prewave_flag_countdown -f value formula",
+        "avz-agent ref refresh -f value notes"
+      ]
+    },
+    {
+      "slug": "roof_and_pool",
+      "title": "屋顶与水路场景",
+      "summary": "屋顶炮飞阶梯与 RoofFire 预约、水路载体、珊瑚/空降三人组与浓雾机制",
+      "entries": ["cob_flight", "roof_flight_table", "roof_fire_avz", "lily_pad", "flower_pot", "dolphin", "snorkel", "ducky_tube", "coral_delay", "coral_rise", "fog_blover", "imitator_transform", "grave_buster", "catapult"],
+      "recommended_commands": [
+        "avz-agent ref roof_flight_table roof_fire_avz -f value formula notes",
+        "avz-agent ref 珊瑚 -f special notes",
+        "avz-agent calc cob --scene RE --tail 5 --aim 6.25 --hit 550"
+      ]
+    },
+    {
+      "slug": "fodder_and_defense",
+      "title": "垫材与空间防御",
+      "summary": "六种垫材卡、南瓜梯子体系、垫舞王定式与无保护植物的空间防线",
+      "entries": ["puff_shroom", "sun_shroom", "scaredy_shroom", "lily_pad", "flower_pot", "tall_nut", "squash", "pumpkin", "garlic", "umbrella_leaf", "gloom_shroom", "fume_shroom", "spikerock", "giga", "zomboni", "dancer_summon", "dancer_guard", "backup_no_eat_wave"],
+      "recommended_commands": [
+        "avz-agent ref 垫材 -f sun cd",
+        "avz-agent ref pumpkin tall_nut -f sun cd hp notes",
+        "avz-agent ref squash -f dmg lead notes"
+      ]
+    },
+    {
+      "slug": "avz2_pitfalls",
+      "title": "AvZ2 脚本陷阱与规范",
+      "summary": "续档初始化位置、HugeWaveCountdown 收尾守卫等 315ca32 规范; 模板与 API 陷阱详见 avz-agent avz",
+      "entries": ["prewave_flag_countdown", "huge_wave_countdown", "round_transition", "coral_delay", "ice3"],
+      "recommended_commands": [
+        "avz-agent avz help",
+        "avz-agent avz template special-wave",
+        "avz-agent avz api ARemovePlant"
+      ]
+    }
+  ]
+}
