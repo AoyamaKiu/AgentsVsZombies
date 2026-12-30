@@ -2,15 +2,19 @@
 // Compile with cpp/ext/tests before cpp/ext. No game process or wall clock.
 #include <avz_auto/all.hpp>
 #include <cstdio>
+#include <tuple>
 
 using namespace avz_auto;
 static_assert(sizeof(void*) == 4);
+
+bool Near(double a, double b) { return std::abs(a-b) < .0001; }
 
 void Reset(int scene=0) {
     if (task.handle) task.handle.destroy();
     task = {};
     assert(ATickRunner::active.empty());
     board = {};
+    next_wave_time.fill(INT_MIN);
     board.scene = scene;
     aCobManager = {};
     AAsm::reject = -1;
@@ -92,10 +96,11 @@ void Queries() {
     assert(s.defense_x[1]==440 && s.defense_x[2]==77 && s.defense_x[3]==200);
     assert(s.threats.size()==3 && s.count[6]==1 && s.total_hp[5]==200);
     auto t = s.threats.back();
-    assert(t.Ttc()==520 && t.Deadline(373,50)==97);
-    assert(t.Predict(100)==600 && t.Predict(300)==550 && t.Predict(520)==440);
-    t.defense_x=575;
-    assert(t.Ttc()==200);
+    const double speed=.5*.47*47/46;
+    assert(Near(t.Ttc(),200+160/speed) && Near(t.Deadline(373,50),t.Ttc()-423));
+    assert(t.Predict(100)==600 && Near(t.Predict(300),600-100*speed));
+    t.defense_x=600-50*speed;
+    assert(Near(t.Ttc(),200) && Near(t.Predict(200),t.defense_x));
     gloom.sleeping=true;
     assert(QueryThreats(cfg).count[6]==2);
     assert(DetectZombieProfile().tier==Profile::k00);
@@ -111,24 +116,219 @@ void Queries() {
         && p.has_catapult && p.has_football);
 }
 
+void Movement() {
+    Reset(2);
+    aAliveZombieFilter={{AZOMBIE,2,600,270,0,20,150,.3f,false,0,50},
+                        {AGARGANTUAR,2,600,270,0,0,100,.32f},
+                        {ACATAPULT_ZOMBIE,2,600,270,0,20,120,.25f},
+                        {AZOMBONI,2,600,270,0,500,500,.2f,false,0,500},
+                        {ADIGGER_ZOMBIE,2,600,270,32,500,500,.67f,false,0,500}};
+    auto list=QueryThreats().threats;
+    assert(list[0].PredictAim(50)==600 && list[0].Predict(50)==600);
+    assert(Near(list[0].PredictAim(200),600-100*.3*.47*47/46));
+    assert(Near(list[0].Predict(200),600-100*.37*.47*47/46));
+    assert(Near(list[1].PredictAim(100),600-50*.32*.47*49/48));
+    assert(Near(list[2].PredictAim(120),590) && Near(list[2].PredictAim(160),580));
+    for (int dt : {70,120,160}) {
+        list[2].defense_x=list[2].Predict(dt);
+        assert(Near(list[2].Ttc(),dt));
+    }
+    assert(Near(list[3].PredictAim(100),580) && Near(list[3].Predict(100),575));
+    assert(Near(list[4].PredictAim(100),533) && Near(list[4].Predict(100),532));
+
+    // Missing live speed must select the current phase, including state 0.
+    for (auto type : {AZOMBIE, ANEWSPAPER_ZOMBIE, ALADDER_ZOMBIE, APOLE_VAULTING_ZOMBIE}) {
+        aAliveZombieFilter={{type,2,600}};
+        const int n=type==APOLE_VAULTING_ZOMBIE ? 44 : 46;
+        const auto t=QueryThreats().threats.front();
+        assert(Near(t.speed,.37*.47*(n+1)/n) && t.speed==t.aim_speed);
+    }
+    for (auto [type,state,v] : std::vector<std::tuple<int,int,double>>{
+             {ADOLPHIN_RIDER_ZOMBIE,53,.91}, {ASNORKEL_ZOMBIE,59,.3},
+             {APOGO_ZOMBIE,20,.45}, {APOGO_ZOMBIE,28,.45}, {ABALLOON_ZOMBIE,73,.37},
+             {ASNORKEL_ZOMBIE,58,.2}, {AZOMBONI,0,.25}}) {
+        aAliveZombieFilter={{type,2,600,270,state,0,100}};
+        auto t=QueryThreats().threats.front();
+        assert(Near(t.PredictAim(100),600-v*(state==58 || type==AZOMBONI ? 100 : 40)));
+    }
+}
+
+void AimActions() {
+    Reset(2);
+    aAliveZombieFilter={{AZOMBIE,2,509.2f,270,0,0,0,.3f,true},
+                        {AZOMBIE,2,509.2f,270,0,0,0,.3f,false,0,400},
+                        {ADIGGER_ZOMBIE,2,500,270,36,0,0,0,false,100},
+                        {ADIGGER_ZOMBIE,2,500,270,37,0,0,.12f}};
+    auto list=QueryThreats().threats;
+    for (int i : {0,1}) {
+        assert(list[i].PredictAim(373)==list[i].x && std::isfinite(list[i].Ttc()));
+        auto shot=detail::BestShot(CurrentField(),list[i],list,0);
+        assert(shot && shot->aim_x==509+36+21+7);
+    }
+    assert(list[0].Predict(373)<list[0].x);
+    const double reverse=.12*.47*37/36;
+    assert(list[2].PredictAim(100)==500 && Near(list[2].PredictAim(373),500+273*reverse));
+    assert(Near(list[3].PredictAim(373),500+373*reverse) && list[3].Predict(373)<500);
+    auto shot=detail::BestShot(CurrentField(),list[3],list,0);
+    assert(shot && shot->aim_x==int(500+373*reverse)+36+21+7);
+    for (int state : {16,30,52,67,68,69,70,71,72,77}) {
+        aAliveZombieFilter={{AZOMBIE,2,600,270,state}};
+        auto t=QueryThreats().threats.front();
+        assert(t.PredictAim(373)==600 && t.speed>0);
+    }
+    // Left edge of the hurt box may reach 800, clicks end at 799.
+    aAliveZombieFilter={{AZOMBIE,2,764,270,0,0,0,0,true},{AZOMBIE,2,765,270,0,0,0,0,true}};
+    list=QueryThreats().threats;
+    shot=detail::BestShot(CurrentField(),list[0],list,0);
+    assert(shot && shot->aim_x==799 && !shot->Covers(CurrentField(),list[1],0));
+    assert(!detail::BestShot(CurrentField(),list[1],list,0));
+}
+
+void Dancers() {
+    const double walk=.45*.47*21/20, cycle=walk*12/23;
+    for (int slow : {0,500}) {
+        Reset(2);
+        board.wave=9;
+        board.clock=11759;
+        aAliveZombieFilter={{ADANCING_ZOMBIE,2,729.7f,270,44,0,slow,.45f},
+                            {ABACKUP_DANCER,1,759,270,44,0,slow,.45f},
+                            {ABACKUP_DANCER,2,650,270,44,0,slow,.45f}};
+        auto list=QueryThreats().threats;
+        const double dt=slow ? 373*.5 : 373;
+        for (auto& t : list) {
+            assert(Near(t.Predict(373),t.x-walk*dt));
+            assert(Near(t.PredictAim(373),t.x-cycle*dt));
+        }
+        auto shot=detail::BestShot(CurrentField(),list[0],list,board.clock);
+        assert(shot && shot->aim_x==int(729.7-cycle*dt)+36+21+7);
+        if (slow) assert(std::abs(list[0].PredictAim(373)-712.5)<5);
+        detail::Shot miss{2,640,board.clock+373};
+        miss.Deduct(CurrentField(),list,board.clock);
+        assert(list[1].hp==270);
+        for (auto& t : list) assert(shot->Covers(CurrentField(),t,board.clock));
+        if (slow) aAliveZombieFilter[0].x=712.5f;
+        assert(shot->Covers(CurrentField(),QueryThreats().threats.front(),shot->impact));
+    }
+    for (int state : {41,42,43,45,46,47,48,49,50}) {
+        aAliveZombieFilter={{state==50 ? ABACKUP_DANCER : ADANCING_ZOMBIE,
+                             2,600,270,state,0,0,0,false,100}};
+        const int pause=state<=43 || state==50 ? 100 : 0;
+        assert(Near(QueryThreats().threats.front().PredictAim(373),600-cycle*(373-pause)));
+    }
+    for (int countdown : {0,80}) {
+        aAliveZombieFilter={{ADANCING_ZOMBIE,2,600,270,40,0,0,0,false,countdown}};
+        assert(Near(QueryThreats().threats.front().PredictAim(373),
+                    600-.5*.47*27/26*(countdown ? countdown : 373)));
+    }
+}
+
 void CleanupGuards() {
-    for (int wave : {9,19,5,20}) {
+    // Give each guard a reachable target and a ready cob, even when cancellation is expected.
+    auto launch = [](bool cancel, int target=0) {
+        SmartCleanup::Config cfg;
+        cfg.target_wave=target;
+        aAliveZombieFilter={{AZOMBIE,2,600}};
+        aCobManager.times={0};
+        SmartCleanup::Launch(cfg);
+        assert(task.handle.done()==cancel);
+        assert(aCobManager.shots.size()==(cancel ? 0u : 1u));
+    };
+
+    Reset();
+    board.wave=10;
+    launch(true,9);
+    for (int wave : {5,9,19,20}) {
         Reset();
         board.wave=wave;
-        board.refresh=wave==5 ? 201 : 1;
-        aAliveZombieFilter={{AZOMBIE,1,600}};
+        launch(false,wave==9 ? 9 : 0);
+        ++board.wave;
+        aAliveZombieFilter={{AZOMBIE,5,500}};
+        aCobManager.times={0};
+        Poll();
+        assert(task.handle.done() && aCobManager.shots.size()==1);
+    }
+
+    for (int wave : {9,19,29}) {
+        for (int huge : {500,374,373,0}) {
+            Reset(2);
+            board.total_wave=30;
+            board.wave=wave;
+            board.refresh=1;
+            board.huge=huge;
+            launch(huge==373);
+        }
+        // The same stopped counters can also mean one tick until the flag wave.
+        Reset(2);
+        board.total_wave=30;
+        board.wave=wave;
+        board.refresh=1;
+        next_wave_time[wave+1]=-1;
+        launch(true);
+    }
+
+    // A known flag wave can still be far away even at refresh=200.
+    Reset();
+    board.wave=9;
+    board.refresh=200;
+    next_wave_time[10]=-945;
+    launch(false);
+    board.refresh=1;
+    next_wave_time[10]=-1;
+    Poll();
+    assert(task.handle.done());
+
+    for (int refresh : {374,373,200}) {
+        Reset();
+        board.wave=5;
+        board.refresh=refresh;
+        launch(refresh!=374);
+    }
+    for (int next : {-374,-373}) {
+        Reset();
+        board.wave=5;
+        board.refresh=500;
+        next_wave_time[6]=next;
+        launch(next==-373);
+    }
+    for (int wave : {5,9}) {
+        for (int remaining : {388,387}) {
+            Reset(4);
+            board.wave=wave;
+            board.refresh=wave==5 ? remaining : 1;
+            board.huge=wave==9 ? remaining : 0;
+            launch(remaining==387);
+        }
+    }
+
+    // Recheck before each poll, including w20 in a longer level.
+    for (int wave : {5,9,19,20}) {
+        Reset();
+        board.total_wave=30;
+        board.wave=wave;
         SmartCleanup::Launch({});
         assert(!task.handle.done());
-        if (wave==20) aAliveZombieFilter.clear();
-        else if (wave==5) board.refresh=200;
-        else board.huge=1;
-        Poll();
-        assert(task.handle.done());
-        Reset();
-        board.wave=wave;
         aAliveZombieFilter={{AZOMBIE,2,600}};
-        SmartCleanup::Launch({});
-        ++board.wave;
+        aCobManager.times={0};
+        if (wave==9 || wave==19) board.huge=373;
+        else board.refresh=373;
+        Poll();
+        assert(task.handle.done() && aCobManager.shots.empty());
+    }
+
+    for (int total : {10,20,30}) {
+        Reset();
+        board.wave=board.total_wave=total;
+        board.level_end=1;
+        launch(true);
+
+        Reset();
+        board.wave=board.total_wave=total;
+        board.refresh=1;
+        launch(false);
+        aAliveZombieFilter.clear();
+        Poll();
+        assert(!task.handle.done());
+        board.clock=373-task.handle.promise().delay;
         Poll();
         assert(task.handle.done());
     }
@@ -171,7 +371,7 @@ void CleanupTiming() {
     board.wave=20;
     aCobManager.times={0,0};
     aAliveZombieFilter={{AGARGANTUAR,1,600,1800,0,0,0,.5f}};
-    cfg.defense_x[1]=380;
+    cfg.defense_x[1]=494;
     SmartCleanup::Launch(cfg);
     assert(aCobManager.shots.empty());
     aAliveZombieFilter.front().x=598;
@@ -236,7 +436,7 @@ void Reserves() {
     aCobManager.times={0};
     SmartCleanup::Launch(cfg);
     assert(shortage==2 && !broken && aCobManager.shots.empty());
-    aAliveZombieFilter.front().x=400;
+    aAliveZombieFilter.front().x=365;
     aCobManager.fail=true;
     Poll();
     assert(shortage==3 && !broken && aCobManager.shots.empty());
@@ -246,6 +446,57 @@ void Reserves() {
     aAliveZombieFilter.push_back({AGARGANTUAR,5,130});
     Poll();
     assert(shortage==4 && broken==1);
+}
+
+void ReserveRescue() {
+    for (auto type : {ABACKUP_DANCER, ADANCING_ZOMBIE, AZOMBIE}) {
+        assert(!HighRisk(type));
+        for (bool eating : {false,true}) {
+            Reset(2);
+            board.wave=9;
+            Add(ACOB_CANNON,6,6);
+            aCobManager.times={0,0,0,0};
+            aAliveZombieFilter={{type,6,740,270,type==AZOMBIE ? 0 : 44}};
+            SmartCleanup::Config cfg;
+            cfg.allow_break_reserve=true;
+            cfg.reserve_cobs=4;
+            int broken=0;
+            cfg.on_reserve_broken=[&] { ++broken; };
+            SmartCleanup::Launch(cfg);
+            assert(aCobManager.shots.empty() && !broken);
+            auto& z=aAliveZombieFilter.front();
+            auto t=QueryThreats(cfg).threats.front();
+            const int critical=373+cfg.critical_margin_cs;
+            z.x=float(t.defense_x+t.speed*(critical+1));
+            Poll();
+            assert(aCobManager.shots.empty() && !broken);
+            z.eating=eating;
+            z.x=eating ? 509.2f : float(t.defense_x+t.speed*(critical-1));
+            t=QueryThreats(cfg).threats.front();
+            assert(eating ? t.Ttc()==0 : t.Ttc()>373 && t.Ttc()<=critical);
+            Poll();
+            assert(broken==1 && aCobManager.shots.size()==1 && aCobManager.shots[0].row==5);
+            Poll();
+            Poll();
+            assert(broken==1 && aCobManager.shots.size()==1);
+        }
+    }
+    // The critical window is inclusive even when it opens before the normal
+    // firing window during the hold period.
+    Reset(2);
+    board.wave=9;
+    aCobManager.times={0};
+    aAliveZombieFilter={{AZOMBIE,2,100}};
+    SmartCleanup::Config cfg;
+    cfg.min_hold_time=600;
+    cfg.margin_cs=0;
+    cfg.reserve_cobs=1;
+    cfg.allow_break_reserve=true;
+    const int critical=373+cfg.critical_margin_cs;
+    cfg.defense_x[2]=QueryThreats().threats.front().Predict(critical);
+    assert(QueryThreats(cfg).threats.front().Ttc()==critical);
+    SmartCleanup::Launch(cfg);
+    assert(aCobManager.shots.size()==1);
 }
 
 void Planting() {
@@ -424,14 +675,18 @@ void Replace() {
 int main() {
     Scenes();
     Queries();
+    Movement();
+    AimActions();
+    Dancers();
     CleanupGuards();
     CleanupTiming();
     CleanupAim();
     Reserves();
+    ReserveRescue();
     Planting();
     Fodder();
     Repair();
     Replace();
     Reset();
-    std::puts("PASS: 10 offline groups (i686)");
+    std::puts("PASS: 14 offline groups (i686)");
 }

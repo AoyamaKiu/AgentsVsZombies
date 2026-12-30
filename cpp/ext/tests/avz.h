@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <climits>
 #include <coroutine>
 #include <cstdint>
 #include <exception>
@@ -24,30 +25,43 @@ enum APlantType {
 enum AZombieType {
     AZOMBIE=0, AFLAG_ZOMBIE=1, APOLE_VAULTING_ZOMBIE=3, ANEWSPAPER_ZOMBIE=5,
     AFOOTBALL_ZOMBIE=7, ADANCING_ZOMBIE=8, ABACKUP_DANCER=9, ASNORKEL_ZOMBIE=11,
-    AZOMBONI=12, ADOLPHIN_RIDER_ZOMBIE=14, AJACK_IN_THE_BOX_ZOMBIE=15,
+    AZOMBONI=12, AZOMBIE_BOBSLED_TEAM=13, ADOLPHIN_RIDER_ZOMBIE=14, AJACK_IN_THE_BOX_ZOMBIE=15,
     ABALLOON_ZOMBIE=16, ADIGGER_ZOMBIE=17, APOGO_ZOMBIE=18, ABUNGEE_ZOMBIE=20,
     ALADDER_ZOMBIE=21, ACATAPULT_ZOMBIE=22, AGARGANTUAR=23, AIMP=24, AGIGA_GARGANTUAR=32
 };
 
 struct Board {
     int scene=0, clock=0, wave=1, huge=0, refresh=500, sun=5000;
+    int total_wave=20, level_end=0;
     bool types[33]{};
     int Scene() { return scene; }
     int GameClock() { return clock; }
     int HugeWaveCountdown() { return huge; }
     int RefreshCountdown() { return refresh; }
+    int TotalWave() { return total_wave; }
+    int LevelEndCountdown() { return level_end; }
     int Sun() { return sun; }
 };
 inline Board board;
 inline Board* AGetMainObject() { return &board; }
 inline bool* AGetZombieTypeList() { return board.types; }
 inline int ANowWave() { return board.wave; }
+inline std::array<int, 32> next_wave_time;
+inline int ANowTime(int wave) {
+    assert(wave >= 0 && wave <= board.total_wave);
+    return next_wave_time.at(wave);
+}
 
 struct AZombie {
     int type, row;
     float x;
     int hp=270, state=0, freeze=0, slow=0;
     float speed=0;
+    bool eating=false;
+    int countdown=0, fixation=0;
+    bool& IsEat() noexcept { return eating; }
+    int& StateCountdown() noexcept { return countdown; }
+    int& FixationCountdown() noexcept { return fixation; }
     int Type() { return type; }
     int Row() { return row-1; }
     int Hp() { return hp; }

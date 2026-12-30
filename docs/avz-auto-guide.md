@@ -128,11 +128,24 @@
 | `row_defense_col` | `std::array<int, 7>` | 否 | 按 1 起行号覆写防线列，下标 `1..6`，默认全 `0` |
 | `defense_x` | `std::array<std::optional<double>, 7>` | 否 | 按 1 起行号精确覆写防线像素坐标，优先级高于列覆写 |
 
-未显式覆写防线时，程序遍历存活植物取每行最前接触边缘（`GridX(col) = 40 + (col - 1) * 80`，叠加偏移：玉米炮 `120`、南瓜 `80`、高坚果 `70`、其余 `50`）。僵尸速度取 `z.Speed()` 绝对值与保守上限表 `MaxSpeed(type)` 的较大值。每条 `Threat` 提供三个预测方法：
+未显式覆写防线时，取每行存活植物最靠右的接触边缘。在 `GridX(col) = 40 + (col - 1) * 80` 上叠加接触偏移。玉米炮为 `120` px，南瓜为 `80` px，高坚果为 `70` px，其余为 `50` px。
 
-- `Predict(int dt)`：按冻结与减速并行倒计时推算 `dt` cs 后的横坐标。
-- `Ttc()`：推算抵达 `defense_x` 的剩余时间（cs），已越线时返回 `0`。
-- `Deadline(int flight, int margin)`：返回 `Ttc() - flight - margin`。
+#### 预警与瞄准
+
+| `Threat` 方法 | 用途 | 返回值 |
+| :--- | :--- | :--- |
+| `Predict(int dt)` | 预警 | 以当前阶段的速度上界向左移动 `dt` cs 后的横坐标（px） |
+| `Ttc()` | 预警 | 抵达 `defense_x` 的剩余时间（cs），到线或越线时返回 `0` |
+| `Deadline(int flight, int margin)` | 发炮排序 | `Ttc() - flight - margin`（cs） |
+| `PredictAim(int dt)` | 炮弹选点与在途伤害预扣 | 按当前动作估算 `dt` cs 后的横坐标（px） |
+
+速度参数 `v` 取自 `z.Speed()`。匀速态直接使用 `v`。非匀速态按动画片段数 `N` 换算为平均移速 `v * 0.47 * (N + 1) / N`。受减速时，非匀速态乘 `0.5`，匀速态乘 `0.4`，免疫态保持原速。冻结与定身取剩余时间的较大值。减速倒计时同步消耗。冰车与掘地矿工免疫这三种效果。片段数、速度范围与免疫规则见[实体与数值第 3.2 节](knowledge/01-entities-and-numbers.md#32-速度模型与减速免疫)。
+
+预警取实时参数与当前阶段参数上界的较大值。换算后的 `speed` 始终为正。啃食、停顿和反行期间仍可计算到线时间。舞王与伴舞按连续行走预警。
+
+瞄准优先采用正的实时参数，缺失时取对应阶段的参数上界。啃食、举锤、投掷、开盒、搭梯和投篮装填等动作按原地估算。矿工反行时横坐标增加。舞王滑步仅在 `StateCountdown() > 0` 时按剩余时间截断位移。打响指、伴舞破土和矿工出土或晕眩时，先扣除非负的阶段倒计时，再按后续步态预测。
+
+舞王与伴舞在 `44..49` 态每周期共 `23` 格，仅前 `12` 格前进。瞄准采用行走均速的 `12/23`。周期均值无法还原当前舞步相位。部分动作由动画结束触发切换，阶段倒计时也只能近似表示停顿时长。参见 [Zombie.cpp 的舞步判定](https://github.com/ruslan831/PlantsVsZombies-decompilation/blob/325b2229a7225d73870bb69322eefcda3a45bf8d/Lawn/Zombie.cpp#L6071-L6109)。
 
 ### 智能收尾协程（smart_cleanup.hpp）
 
@@ -145,15 +158,16 @@
 
 | 参数名 | 类型 | 必填 | 说明 |
 | :--- | :--- | :--- | :--- |
+| `target_wave` | `int` | 否 | 默认 `0`，绑定启动帧的 `ANowWave()`。正值指定目标波，启动时波次不符即取消 |
 | `poll_interval_cs` | `int` | 否 | 轮询间隔（cs），默认 `30`；运行期钳制在 `[25, 50]` |
 | `debounce_cs` | `int` | 否 | 同一半场跨帧发炮最小间隔（cs），默认 `50` |
 | `margin_cs` | `int` | 否 | 正常发炮安全提前量（cs），默认 `50` |
 | `min_hold_time` | `int` | 否 | 蓄炮最低拖延时间（cs），自 `Launch` 调用时刻起算，默认 `0` |
 | `target_ready_cobs` | `int` | 否 | 转入清场期所需的就绪炮数，默认 `0` |
 | `target_stored_ice` | `int` | 否 | 转入清场期所需的存冰数，默认 `0` |
-| `reserve_cobs` | `int` | 否 | 保留炮底线；就绪炮 `<= reserve_cobs` 时拒绝发炮，默认 `0` |
+| `reserve_cobs` | `int` | 否 | 留炮底线，默认 `0`。就绪炮数不超过底线时仅允许临界救急 |
 | `critical_margin_cs` | `int` | 否 | 临界破底线判定提前量（cs），默认 `30` |
-| `allow_break_reserve` | `bool` | 否 | 默认 `false`；设为 `true` 时允许高危目标在临界窗口突破留炮底线 |
+| `allow_break_reserve` | `bool` | 否 | 默认 `false`。开启后，任何通过过滤且预扣后仍存活的目标均可在临界窗口突破留炮底线 |
 | `on_cob_shortage` | `std::function<void()>` | 否 | 因缺炮、触及底线或发炮失败未能出手时的回调，默认空 |
 | `on_reserve_broken` | `std::function<void()>` | 否 | 突破留炮底线并成功发炮后的回调，默认空 |
 
@@ -229,7 +243,7 @@
 `SmartCleanup` 在会话成员 `pending_` 中记录已发射且未落地的 `Shot{row, aim_x, impact}`：
 
 - 每次轮询先清除 `impact <= now` 的已落地炮弹。
-- 对尚未落地的炮弹调用 `Deduct`，按其预测落点时刻的僵尸位置与圆矩相交（半径 `115` px，口径对齐 `compiler/physics.py` 与 `PlantsVsZombies-decompilation`）预扣 `1800` 点伤害。
+- 对尚未落地的炮弹调用 `Deduct`。按 `PredictAim(impact - now)` 重算目标位置。受击框与半径 `115` px 的爆炸圆相交时预扣 `1800` 点伤害。
 - `Covers` 会按场地行距（`scene < 2` 取 `100` px，其余取 `85` px）及屋顶坡度修正落点与受击框纵坐标，并忽略 `left > 800` 的屏外目标。
 
 通过预扣血，单只血量不超过 `1800` 的目标不会被连续砸炮；血量高于 `1800` 的残血巨人则会在同帧或后续帧自动追加第二发补炮。
@@ -239,19 +253,31 @@
 单次 `Poll` 对剩余存活威胁计算 `deadline(t) = t.Deadline(CommandDelay(AimRow(Half(t.row))), margin_cs)` 并按升序稳定排序，随后循环选点：
 
 - 取首个未达单半场上限且符合冷却、留炮条件的可达 `anchor`。
-- `BestShot` 在 `[max(0, left - 115), min(799, right + 115)]` 整数像素区间内滑动点击坐标 `x`（必须覆盖 `anchor`）。
+- `BestShot` 以 `PredictAim(flight)` 推算目标受击框。左右边界各加 `7` px 得到点击坐标系的 `left` 和 `right`。在 `[max(0, left - 115), min(799, right + 115)]` 内逐像素搜索，落点须覆盖 `anchor`。
 - 评分函数为覆盖目标的 `min(t.hp, 1800) * (HighRisk(t.type) ? 2 : 1)` 之和；平分时取最接近 `anchor` 中心像素的坐标。
 - 单半场单帧允许拆发最多 `2` 炮（`used[h] < 2`）；一旦该半场本帧发炮，更新 `next_[side] = now + debounce_cs`，防止后续轮询过密连发。
 
 ### 蓄炮拖延、留炮底线与波次退出守卫
 
-- **蓄炮拖延**：初始 `clearing_ = false`，仅对 `deadline(t) <= 0` 的紧迫目标急救；同时满足 `now - start >= min_hold_time`、`ready >= target_ready_cobs`、`CountStoredIce() >= target_stored_ice` 后切换为 `clearing_ = true` 主动清尾。
-- **留炮底线**：当 `ready <= reserve_cobs` 时阻止发炮并触发 `on_cob_shortage`。仅在 `allow_break_reserve == true`、`HighRisk(t.type)` 且 `t.Ttc() <= flight + critical_margin_cs` 时放行，并于发炮后回调 `on_reserve_broken`。
-- **波次退出守卫**：
-  - `ANowWave() != wave`：立即 `co_return`，避免跨波吞炮。
-  - `w9` / `w19`：以 `HugeWaveCountdown() > 0` 判定退出（规避旗帜波前 `RefreshCountdown()` 恒停在 `1` 的机制陷阱）。
-  - 其余非末波：以 `RefreshCountdown() <= 200` 判定退出。
-  - `w20`：待威胁列表与 `pending_` 均为空时退出。
+- **蓄炮拖延**。初始 `clearing_ = false`，常规发炮要求 `deadline(t) <= 0`。同时满足 `now - start >= min_hold_time`、`ready >= target_ready_cobs`、`CountStoredIce() >= target_stored_ice` 后切换为 `clearing_ = true` 主动清尾。
+- **临界救急**。当 `0 < ready <= reserve_cobs` 且 `allow_break_reserve = true` 时，任一通过过滤且预扣后仍存活的目标满足 `t.Ttc() <= flight + critical_margin_cs` 即可破底线。成功发炮后调用 `on_reserve_broken`。提前清场时仍为窗口外目标保留底线。`HighRisk` 在收尾中仅影响评分权重。
+
+**波次绑定与退出**
+
+按波次调度的回调应设置 `cfg.target_wave = w`。例如，原定在 `w9` 执行的回调延至 `w10` 启动时，指定 `target_wave = 9` 可在首次发炮前取消。默认值 `0` 会绑定启动帧的波次。运行期间，每次轮询前先检查 `ANowWave() == wave`。一旦跨波，立即退出。
+
+非终波的炮弹须在下一波刷新前落地。两半场的瞄准行共用指令延迟 `delay = field.CommandDelay(field.AimRow(0))`。非屋顶瞄准陆路，延迟为 `373 cs`。屋顶延迟为 `387 cs`。距下波不足 `374 cs`（屋顶不足 `388 cs`）时取消收尾，临界救急也不发炮。
+
+| 轮询前的检查范围 | 退出条件 |
+| :--- | :--- |
+| 所有非终波 | `next = ANowTime(wave + 1)`。若 `next != INT_MIN` 且 `next >= -delay`，立即退出。此项也覆盖 `ASetWavelength` 或 `AAssumeWavelength` 指定的波长 |
+| 旗帜前波（`wave % 10 == 9`） | 若 `0 < HugeWaveCountdown() <= delay`，立即退出。预警倒计时仍大于 `delay` 时可继续清理残怪 |
+| 其余非终波 | 若 `RefreshCountdown() <= delay`，立即退出。此项同时覆盖自然强制刷新和提前刷新 |
+| 终波（`wave == TotalWave()`） | 不查询下一波。若 `LevelEndCountdown() > 0`，立即退出。否则待存活威胁与在途炮弹均清空后退出 |
+
+旗帜前波的 `RefreshCountdown()` 在 `6..200` 时，距下波还有该值加 `745 cs`，最早可提前 `945 cs` 预判。大波预警从 `750 cs` 开始倒数。若 `RefreshCountdown() <= 5`、`HugeWaveCountdown() == 0` 且 `next == INT_MIN`，仅凭停表状态无法判定刷新，继续轮询。若 `next == -1`，即使大波倒计时已归零，也立即退出。
+
+刷新时序见 [AvZ2 的倒计时判定](https://github.com/vector-wlc/AsmVsZombies/blob/aa6be5262e8d5641f6b3320a577a9bd4e13ffa94/src/avz_time_queue.cpp#L3-L26)、[波次相对时间](https://github.com/vector-wlc/AsmVsZombies/blob/aa6be5262e8d5641f6b3320a577a9bd4e13ffa94/src/avz_time_queue.cpp#L242-L255)与 [Board::UpdateZombieSpawning](https://github.com/ruslan831/PlantsVsZombies-decompilation/blob/325b2229a7225d73870bb69322eefcda3a45bf8d/Lawn/Board.cpp#L5403-L5489)。
 
 ## 最小实战示例
 
@@ -267,6 +293,7 @@ void ScheduleAutoCleanup() {
     for (int w : {9, 19, 20}) {
         AConnect(ATime(w, 1200), [w] {
             avz_auto::SmartCleanup::Config cfg;
+            cfg.target_wave = w;
             cfg.reserve_cobs = (w == 20) ? 0 : 2;
             cfg.min_hold_time = (w == 20) ? 0 : 600;
             cfg.target_ready_cobs = (w == 20) ? 2 : 4;
@@ -336,7 +363,7 @@ void AScript() {
 
 `cpp/ext/tests/` 提供 2 套无需游戏本体的 32 位（`i686`）验证入口：
 
-1. **行为级离线单元测试**：`cpp/ext/tests/offline.cpp` 配合 `cpp/ext/tests/avz.h` 桩头文件，断言 `sizeof(void*) == 4`，覆盖 `Scenes`、`Queries`、`CleanupGuards`、`CleanupTiming`、`CleanupAim`、`Reserves`、`Planting`、`Fodder`、`Repair`、`Replace` 共 10 组用例，通过时打印 `PASS: 10 offline groups (i686)`。
+1. **行为级离线单元测试**使用 `cpp/ext/tests/offline.cpp` 与 `cpp/ext/tests/avz.h`，断言 `sizeof(void*) == 4`。共 14 组用例，覆盖速度换算、动作停顿与反行、舞群落点和临界救急等行为。通过时打印 `PASS: 14 offline groups (i686)`。
 
    ```powershell
    i686-w64-mingw32-clang++.exe -m32 -std=c++20 -O2 -Wall -Wextra -static `

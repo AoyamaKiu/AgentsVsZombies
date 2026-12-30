@@ -124,18 +124,67 @@ inline int Contact(int type) {
     return 50;
 }
 
-// Pessimistic normal speed parameters from zombies.json, not animation phase predictions.
-inline double MaxSpeed(int type) {
+// https://github.com/ruslan831/PlantsVsZombies-decompilation/blob/325b2229a7225d73870bb69322eefcda3a45bf8d/Lawn/Zombie.cpp
+// Phases: ConstEnums.h:1218ff. Zombie.cpp PickRandomSpeed:1096-1158,
+// UpdateZamboni:3909-3918, UpdateZombieWalking:3996-4039, ApplyAnimRate and
+// UpdateAnimSpeed:6553-6615. Segment counts and ranges: 01-entities-and-numbers.md
+// section 3.2 and zombies.json. Use the upper endpoint when v is unavailable.
+struct Motion {
+    double max_v, scale, chill;
+};
+
+inline Motion Walk(double max_v, int segments) {
+    return {max_v, .47 * (segments + 1) / segments, .5};
+}
+
+inline Motion MotionFor(int type, int state, bool water) {
     switch (type) {
-    case ADOLPHIN_RIDER_ZOMBIE: case ANEWSPAPER_ZOMBIE: return .91;
-    case ALADDER_ZOMBIE: return .81;
-    case AFOOTBALL_ZOMBIE: case APOLE_VAULTING_ZOMBIE: case AJACK_IN_THE_BOX_ZOMBIE:
-    case ADIGGER_ZOMBIE: case ASNORKEL_ZOMBIE: return .68;
-    case ADANCING_ZOMBIE: return .5;
-    case AFLAG_ZOMBIE: case APOGO_ZOMBIE: case ABACKUP_DANCER: return .45;
-    case AZOMBONI: return .25;
-    default: return .37;
+    case AZOMBONI: return {.25, 1, 1};
+    case ACATAPULT_ZOMBIE: return {.37, 1, .4};
+    case ADIGGER_ZOMBIE:
+        if (state == 32) return {.68, 1, 1};
+        return Walk(state == 33 || state == 36 || state == 37 ? .12 : .37, 36);
+    case ADANCING_ZOMBIE: case ABACKUP_DANCER:
+        return state == 40 ? Walk(.5, 26) : Walk(.45, 20); // Spawn:583-584
+    case ADOLPHIN_RIDER_ZOMBIE:
+        if (state == 53) return {.91, 1, .4};
+        if (state == 54) return {.5, 1, 1}; // Jump:1814-1815
+        return state == 55 ? Walk(.37, 41) : Walk(.91, 38);
+    case ASNORKEL_ZOMBIE:
+        if (state == 58) return {.2, 1, 1}; // Pool entry:1887
+        if (state == 59) return {.3, 1, .4};
+        return Walk(.68, 36);
+    case APOGO_ZOMBIE:
+        if (state >= 20 && state <= 28) return {.45, 1, .4}; // IsBouncingPogo:1363
+        return Walk(.45, 46);
+    case ABALLOON_ZOMBIE:
+        if (state == 73) return {.37, 1, .4};
+        return Walk(.37, 40);
+    case APOLE_VAULTING_ZOMBIE:
+        if (state == 12) return {.68, 1, 1}; // Live vault velocity:1680
+        return state == 11 ? Walk(.68, 36) : Walk(.37, 44);
+    case ANEWSPAPER_ZOMBIE: return Walk(state == 31 ? .91 : .37, 46);
+    case ALADDER_ZOMBIE: return Walk(state == 76 ? .81 : .37, 46);
+    case AFOOTBALL_ZOMBIE: return Walk(.68, 29);
+    case AJACK_IN_THE_BOX_ZOMBIE: return Walk(.68, 18);
+    case AGARGANTUAR: case AGIGA_GARGANTUAR: return Walk(.37, 48);
+    case AIMP: return Walk(.37, 32);
+    case AZOMBIE_BOBSLED_TEAM:
+        if (state >= 17 && state <= 19) return {.6, 1, 1}; // Sled:491
+        return Walk(.37, 38);
+    default: return Walk(type == AFLAG_ZOMBIE ? .45 : .37, water ? 41 : 46);
     }
+}
+
+// Zombie.cpp CanBeChilled:7986-8010, CanBeFrozen:8013-8034, ApplyButter:8483-8491.
+inline bool ImmuneToChill(int type, int state) {
+    return type == AZOMBONI || (state >= 17 && state <= 19)
+        || (state >= 32 && state <= 35) || state == 14 || state == 50;
+}
+
+inline bool ImmuneToStop(int state) {
+    return state == 12 || state == 16 || (state >= 20 && state <= 28)
+        || state == 52 || state == 54 || state == 58 || (state >= 71 && state <= 74);
 }
 
 inline bool GuardedMiner(AZombie& z) {
@@ -156,18 +205,62 @@ struct Threat {
     int type, row, hp, freeze, slow;
     double x, speed, defense_x;
 
-    // Freeze and chill counters run concurrently. See compiler/physics.py walk_time.
-    double Predict(int dt) const {
-        const int moving = std::max(0, dt - freeze);
-        return x - speed * (moving - .5 * std::min(moving, std::max(0, slow - freeze)));
+    double chill = .5, aim_speed = speed; // signed px/cs towards the left for aim
+    int aim_pause = 0, aim_limit = 0; // zero limit means uncapped
+
+    // Chill expires in wall time. Immobilization suspends the phase counter
+    // (Zombie.cpp:4234-4237), so a timed pause starts after the stop.
+    double MovingTime(int dt, int pause, int limit) const {
+        const int start = freeze + pause;
+        int moving = std::max(0, dt - start);
+        if (limit > 0) moving = std::min(moving, limit);
+        return moving - (1 - chill) * std::clamp(slow - start, 0, moving);
+    }
+    double Predict(int dt) const { return x - speed * MovingTime(dt, 0, 0); }
+    double PredictAim(int dt) const {
+        return x - aim_speed * MovingTime(dt, aim_pause, aim_limit);
     }
     double Ttc() const {
         if (x <= defense_x) return 0;
         const double normal = (x - defense_x) / speed;
-        return freeze + normal + std::min(normal, .5 * std::max(0, slow - freeze));
+        const double chilled = std::min(normal / chill, double(std::max(0, slow - freeze)));
+        return freeze + normal + (1 - chill) * chilled;
     }
     double Deadline(int flight, int margin) const { return Ttc() - flight - margin; }
 };
+
+namespace detail {
+inline Threat Snapshot(AZombie& z, int row, double defense, bool water) {
+    const int type = z.Type(), state = z.State();
+    const auto motion = MotionFor(type, state, water);
+    const double v = z.Speed() > 0 ? z.Speed() : motion.max_v;
+    const bool immune = ImmuneToChill(type, state);
+    const int stop = immune || ImmuneToStop(state) ? 0
+        : std::max({0, z.FreezeCountdown(), z.FixationCountdown()});
+    Threat t{&z, type, row, z.Hp(), stop, immune ? 0 : z.SlowCountdown(), z.Abscissa(),
+             std::max(v, motion.max_v) * motion.scale, defense, motion.chill, v * motion.scale};
+
+    // ZombieNotWalking:3837-3906. Only aim accounts for actions and direction.
+    if (z.IsEat() || state == 16 || state == 30 || state == 52
+        || (state >= 67 && state <= 72) || state == 77 || type == ABUNGEE_ZOMBIE) {
+        t.aim_speed = 0;
+    } else if (state == 40) {
+        // UpdateZombieDancer:2947-2982. Snapping and a 200 cs hold follow the slide.
+        t.aim_limit = std::max(0, z.StateCountdown());
+    } else if (state >= 41 && state <= 50) {
+        // GetDancerFrame:6071-6096, GetDancerPhase:6099-6109. Only frames
+        // 0..11 advance. Keep the full walking rate for the warning.
+        if (state <= 43 || state == 50) t.aim_pause = std::max(0, z.StateCountdown());
+        t.aim_speed *= 12.0 / 23;
+    } else if (state >= 33 && state <= 37) {
+        // UpdateZombieDigger:2700-2774, IsWalkingBackwards:4980-5007.
+        // 33 -> 36 -> 37 walks right. Losing the axe (34 -> 35 -> 38) walks left.
+        if (state != 37) t.aim_pause = std::max(0, z.StateCountdown());
+        if (state == 33 || state >= 36) t.aim_speed = -t.aim_speed;
+    }
+    return t;
+}
+} // namespace detail
 
 struct ThreatSnapshot {
     std::array<double, 7> defense_x{};
@@ -197,9 +290,7 @@ inline ThreatSnapshot QueryThreats(const ThreatConfig& cfg = {}) {
             || (cfg.ignore_miners_behind_gloom && detail::GuardedMiner(z))
             || (cfg.custom_filter && !cfg.custom_filter(z)))
             continue;
-        const double speed = std::max(detail::MaxSpeed(type), std::abs(double(z.Speed())));
-        out.threats.push_back({&z, type, row, hp, z.FreezeCountdown(), z.SlowCountdown(),
-                               z.Abscissa(), speed, out.defense_x[row]});
+        out.threats.push_back(detail::Snapshot(z, row, out.defense_x[row], field.Water(row)));
         ++out.count[row];
         out.total_hp[row] += hp;
     }

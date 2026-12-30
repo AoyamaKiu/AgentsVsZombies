@@ -79,7 +79,7 @@
       "title": "avz_auto 智能收尾与出怪分流",
       "summary": "使用 <avz_auto/smart_cleanup.hpp> 与 DetectZombieProfile 替代手写收尾协程; 含在途炮弹账本、加权窗口与留炮底线",
       "layers": ["layer2", "layer3"],
-      "code": "#include <avz.h>\n#include <avz_auto/smart_cleanup.hpp>\n\n// 使用 avz_auto 零宏原语完成开局出怪分流与 w9/w19/w20 智能收尾:\n// 1) DetectZombieProfile() 读取 00/0G/G0/GG 档位与特怪标志;\n// 2) SmartCleanup::Launch(cfg) 内建 25-50 cs 轮询、在途炮弹预扣血、\n//    1D 加权窗口拆双炮及 w9/w19 HugeWaveCountdown() > 0 守卫。\nvoid ScheduleAutoCleanup() {\n    for (int w : {9, 19, 20}) {\n        AConnect(ATime(w, 1200), [w] {\n            avz_auto::SmartCleanup::Config cfg;\n            cfg.reserve_cobs = (w == 20) ? 0 : 2;\n            cfg.min_hold_time = (w == 20) ? 0 : 600;\n            cfg.target_ready_cobs = (w == 20) ? 2 : 4;\n            avz_auto::SmartCleanup::Launch(cfg);\n        });\n    }\n}\n\nvoid AScript() {\n    const auto profile = avz_auto::DetectZombieProfile();\n    ASelectCards({AICE_SHROOM, ACOFFEE_BEAN, ACHERRY_BOMB, APUFF_SHROOM});\n    aCobManager.AutoSetList();\n    (void)profile;\n    ScheduleAutoCleanup();\n}",
+      "code": "#include <avz.h>\n#include <avz_auto/smart_cleanup.hpp>\n\n// 使用 avz_auto 零宏原语完成开局出怪分流与 w9/w19/w20 智能收尾:\n// 1) DetectZombieProfile() 读取 00/0G/G0/GG 档位与特怪标志;\n// 2) SmartCleanup::Launch(cfg) 内建 25-50 cs 轮询、在途炮弹预扣血、\n//    1D 加权窗口拆双炮。指定目标波，避免延迟启动时接管下一波。\nvoid ScheduleAutoCleanup() {\n    for (int w : {9, 19, 20}) {\n        AConnect(ATime(w, 1200), [w] {\n            avz_auto::SmartCleanup::Config cfg;\n            cfg.target_wave = w;\n            cfg.reserve_cobs = (w == 20) ? 0 : 2;\n            cfg.min_hold_time = (w == 20) ? 0 : 600;\n            cfg.target_ready_cobs = (w == 20) ? 2 : 4;\n            avz_auto::SmartCleanup::Launch(cfg);\n        });\n    }\n}\n\nvoid AScript() {\n    const auto profile = avz_auto::DetectZombieProfile();\n    ASelectCards({AICE_SHROOM, ACOFFEE_BEAN, ACHERRY_BOMB, APUFF_SHROOM});\n    aCobManager.AutoSetList();\n    (void)profile;\n    ScheduleAutoCleanup();\n}",
       "pitfalls": [
         "SmartCleanup 假定主循环已处理特怪与满血巨人, 默认 ignore_types 排除矿工、小鬼、蹦极、气球",
         "默认严守 reserve_cobs 不透支下波炮表; 如需临界保炮须显式设 allow_break_reserve = true",
@@ -393,11 +393,13 @@
     },
     {
       "symbol": "avz_auto::QueryThreats",
-      "signature": "ThreatSnapshot QueryThreats(const ThreatConfig& cfg = {}) / CurrentField() / CountReadyCobs() / NextCobRecoverTime() / CountStoredIce() / HighRisk(int type)",
+      "signature": "ThreatSnapshot QueryThreats(const ThreatConfig& cfg = {}) / Threat::Predict(int dt) / Threat::PredictAim(int dt) / Threat::Ttc() / Threat::Deadline(int flight, int margin) / CurrentField() / CountReadyCobs() / NextCobRecoverTime() / CountStoredIce() / HighRisk(int type)",
       "header": "avz_auto/threat_query.hpp",
       "purpose": "avz_auto 只读单帧态势查询: 自动识别六大场景与屋顶飞行时间、推导每路防线 defense_x 并计算僵尸 TTC/Deadline",
       "pitfalls": [
         "Threat::zombie 指针仅在当前帧有效, 禁止跨帧缓存",
+        "Predict、Ttc 和 Deadline 采用当前阶段的正向速度上界。非匀速僵尸的 Speed() 是动画参数，须按片段数换算",
+        "瞄准用 PredictAim(dt)。按实时速度、冻结、定身和减速估算位置，计入啃食、停顿、舞蹈周期与矿工反行",
         "defense_col / row_defense_col 为 1 起列号并取该列右边缘; 精确像素用 defense_x 覆写",
         "builder.py 与 check-script 已自动注入 -I cpp/ext, 直接 #include <avz_auto/threat_query.hpp> 即可"
       ],
@@ -416,15 +418,19 @@
     },
     {
       "symbol": "avz_auto::SmartCleanup",
-      "signature": "SmartCleanup::Run(Config) / SmartCleanup::Launch(Config) (Config: reserve_cobs, min_hold_time, target_ready_cobs, target_stored_ice, poll_interval_cs, debounce_cs, margin_cs, allow_break_reserve, on_cob_shortage, on_reserve_broken)",
+      "signature": "ACoroutine SmartCleanup::Run(Config cfg) / void SmartCleanup::Launch(Config cfg) (Config: int target_wave = 0, reserve_cobs, min_hold_time, target_ready_cobs, target_stored_ice, poll_interval_cs, debounce_cs, margin_cs, allow_break_reserve, critical_margin_cs, on_cob_shortage, on_reserve_broken)",
       "header": "avz_auto/smart_cleanup.hpp",
       "purpose": "avz_auto 波次级 MPC 智能收尾协程 (替代 RecoverFire): 25-50 cs 轮询、在途炮弹账本预扣 1800 血、1D 加权窗口拆双炮与波次自动退出守卫",
       "pitfalls": [
         "默认 ignore_types 排除矿工/小鬼/蹦极/气球, 假定主循环已处理特怪与满血巨人",
-        "min_hold_time 从 Launch 调用起算; w9/w19 自动判 HugeWaveCountdown() > 0, 普通波判 RefreshCountdown() <= 200",
-        "严守 reserve_cobs, 仅在 allow_break_reserve=true 且高危怪 TTC <= flight + critical_margin_cs 时破底线"
+        "min_hold_time 从 Launch 调用起算。target_wave 默认 0，绑定启动帧的 ANowWave()。正值指定目标波，启动时波次不符或运行中跨波即退出",
+        "非终波距下波不足 374 cs（屋顶不足 388 cs）时取消。若 ANowTime(wave + 1) 已知且不小于 -delay，立即退出，含指定波长和预警归零后的最后 1 cs",
+        "delay 为瞄准行的 CommandDelay。旗帜前波（如 w9/w19）另查 0 < HugeWaveCountdown() <= delay，停表且下波时间未知时继续。其余非终波另查 RefreshCountdown() <= delay",
+        "终波以 TotalWave() 为准。LevelEndCountdown() > 0 时立即退出，否则等威胁与在途炮弹均清空",
+        "选点与在途炮弹预扣血均用 PredictAim。HighRisk 仅使收尾评分权重翻倍",
+        "默认遵守 reserve_cobs。开启 allow_break_reserve 后，任一通过过滤且预扣后仍存活的目标满足 Ttc() <= flight + critical_margin_cs 即可破底线。提前清场时仍对窗口外目标留炮"
       ],
-      "source": ["cpp/ext/avz_auto/smart_cleanup.hpp"]
+      "source": ["cpp/ext/avz_auto/smart_cleanup.hpp", "docs/avz-auto-guide.md"]
     },
     {
       "symbol": "avz_auto::SafePlant",

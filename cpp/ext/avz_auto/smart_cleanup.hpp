@@ -3,6 +3,7 @@
 #include <avz.h>
 
 #include "threat_query.hpp"
+#include <climits>
 #include <utility>
 
 // Tail cleanup after specials and full-health giants have been handled.
@@ -14,6 +15,29 @@
 namespace avz_auto {
 
 namespace detail {
+// AvZ2 src/avz_time_queue.cpp:3-26,242-255 and inc/avz_pvz_struct.h:365-382.
+// https://github.com/vector-wlc/AsmVsZombies/tree/aa6be5262e8d5641f6b3320a577a9bd4e13ffa94
+// Board::UpdateZombieSpawning: flag warning, countdown reset and spawn.
+// https://github.com/ruslan831/PlantsVsZombies-decompilation/blob/325b2229a7225d73870bb69322eefcda3a45bf8d/Lawn/Board.cpp#L5403-L5489
+inline bool ShouldCancelForRefresh(Field field, auto* board, int wave) {
+    const int total = board->TotalWave();
+    if (wave > total) return true;
+    if (wave == total) return board->LevelEndCountdown() > 0;
+
+    // Both aim rows are land lanes or both use RoofFire. Impact must precede refresh.
+    const int delay = field.CommandDelay(field.AimRow(0));
+    const int next = ANowTime(wave + 1);
+    // Includes configured wavelengths and the last tick after the huge timer reaches zero.
+    if (next != INT_MIN && next >= -delay) return true;
+    if (wave % 10 == 9) {
+        // RefreshCountdown can be held at <= 5 during the flag warning.
+        const int huge = board->HugeWaveCountdown();
+        return huge > 0 && huge <= delay;
+    }
+    // Natural refresh can be too close even before AvZ2 knows the next wave time.
+    return board->RefreshCountdown() <= delay;
+}
+
 struct Shot {
     int row, aim_x, impact;
     static constexpr int radius = 115;
@@ -21,7 +45,7 @@ struct Shot {
 
     bool Covers(Field field, const Threat& t, int now) const {
         if (std::abs(t.row - row) > 1) return false;
-        const int x = int(t.Predict(impact - now));
+        const int x = int(t.PredictAim(impact - now));
         const int cx = aim_x - 7;
         const int pitch = field.scene < 2 ? 100 : 85;
         // Both ordinates relative to the impact lane origin.
@@ -51,7 +75,7 @@ inline std::optional<Shot> BestShot(Field field, const Threat& anchor,
                                     const std::vector<Threat>& threats, int now) {
     const int row = field.AimRow(field.Half(anchor.row));
     const int delay = field.CommandDelay(row);
-    const int left = int(anchor.Predict(delay)) + anchor.zombie->BulletAbscissa() + 7;
+    const int left = int(anchor.PredictAim(delay)) + anchor.zombie->BulletAbscissa() + 7;
     const int right = left + anchor.zombie->HurtWidth();
     std::optional<Shot> best;
     int score = -1;
@@ -77,6 +101,7 @@ class SmartCleanup {
 public:
     struct Config : ThreatConfig {
         Config() { ignore_types = {ADIGGER_ZOMBIE, AIMP, ABUNGEE_ZOMBIE, ABALLOON_ZOMBIE}; }
+        int target_wave = 0; // Zero binds to the wave at coroutine startup.
         // Strategy settings, measured from Launch, independent of wave time.
         int poll_interval_cs = 30, debounce_cs = 50, margin_cs = 50;
         int min_hold_time = 0, target_ready_cobs = 0, target_stored_ice = 0;
@@ -86,17 +111,16 @@ public:
     };
 
     static ACoroutine Run(Config cfg) {
-        const int wave = ANowWave();
+        const int current = ANowWave();
+        if (cfg.target_wave > 0 && current != cfg.target_wave) co_return;
+        const int wave = current;
         const int start = AGetMainObject()->GameClock();
         SmartCleanup session;
         while (ANowWave() == wave) {
             auto* board = AGetMainObject();
-            if (wave == 9 || wave == 19) {
-                if (board->HugeWaveCountdown() > 0) co_return;
-            } else if (wave != 20 && board->RefreshCountdown() <= 200) {
-                co_return;
-            }
-            if (!session.Poll(cfg, board->GameClock(), start) && wave == 20)
+            const Field field = CurrentField();
+            if (detail::ShouldCancelForRefresh(field, board, wave)) co_return;
+            if (!session.Poll(cfg, field, board->GameClock(), start) && wave == board->TotalWave())
                 co_return;
             co_await std::clamp(cfg.poll_interval_cs, 25, 50);
         }
@@ -111,8 +135,7 @@ private:
     std::array<int, 2> next_{};
     bool clearing_ = false;
 
-    bool Poll(const Config& cfg, int now, int start) {
-        const Field field = CurrentField();
+    bool Poll(const Config& cfg, Field field, int now, int start) {
         std::erase_if(pending_, [now](const auto& s) { return s.impact <= now; });
         auto threats = QueryThreats(cfg).threats;
         if (threats.empty()) return !pending_.empty();
@@ -138,12 +161,13 @@ private:
             std::optional<detail::Shot> chosen;
             int side = 0;
             for (const auto& t : threats) {
-                if (!clearing_ && deadline(t) > 0) break;
                 const int h = field.Half(t.row);
-                if (!t.hp || used[h] >= 2 || (!used[h] && now < next_[h])) continue;
                 const int flight = field.CommandDelay(field.AimRow(h));
-                if (ready <= 0 || (reserve && !(cfg.allow_break_reserve && HighRisk(t.type)
-                    && t.Ttc() <= flight + cfg.critical_margin_cs))) {
+                const double ttc = t.Ttc();
+                const bool rescue = reserve && cfg.allow_break_reserve && ttc <= flight + cfg.critical_margin_cs;
+                if (!clearing_ && !rescue && ttc > flight + cfg.margin_cs) break;
+                if (!t.hp || used[h] >= 2 || (!used[h] && now < next_[h])) continue;
+                if (ready <= 0 || (reserve && !rescue)) {
                     shortage = true;
                     continue;
                 }
