@@ -1,10 +1,15 @@
 """Reference queries and compact text views over the package tables."""
 import json
+import re
 
 from agents_vs_zombies.data import (
     entity_fields, get_entity, get_topic, is_operator, load_avz_reference, load_topics,
     mechanic, resolve_entities,
 )
+from agents_vs_zombies.paths import find_repo_root
+
+_HEADING_RE = re.compile(r"^(#{2,3})\s+(.+?)\s*$")
+_FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
 
 
 def topic_index(topics):
@@ -48,7 +53,102 @@ def _format(row):
     return "  ".join([row["slug"]] + [f"{k}={show(v)}" for k, v in row.items() if k != "slug"])
 
 
+def _doc_files():
+    root = find_repo_root()
+    docs_dir = root / "docs"
+    if not docs_dir.is_dir():
+        raise ValueError("未找到仓库 docs/ 目录")
+    files = []
+    knowledge = docs_dir / "knowledge"
+    if knowledge.is_dir():
+        files.extend(p for p in sorted(knowledge.glob("*.md")) if p.name.casefold() != "readme.md")
+    for name in ("pvzt-guide.md", "check-plan.md"):
+        candidate = docs_dir / name
+        if candidate.is_file():
+            files.append(candidate)
+    return root, files
+
+
+def _scan_markdown_sections(root, path):
+    lines = path.read_text(encoding="utf-8").splitlines()
+    raw = []
+    in_fence = False
+    for idx, line in enumerate(lines, start=1):
+        if _FENCE_RE.match(line):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        match = _HEADING_RE.match(line)
+        if match:
+            raw.append((idx, len(match.group(1)), match.group(2).strip()))
+
+    rel = path.relative_to(root).as_posix()
+    sections = []
+    for pos, (start, level, heading) in enumerate(raw):
+        end = len(lines)
+        for next_start, next_level, _ in raw[pos + 1:]:
+            if next_level <= level:
+                end = next_start - 1
+                break
+        while end > start and not lines[end - 1].strip():
+            end -= 1
+        sections.append({
+            "path": rel,
+            "level": level,
+            "heading": heading,
+            "start": start,
+            "end": end,
+            "range": f"L{start}-L{end}",
+            "_body": "\n".join(lines[start - 1:end]),
+        })
+    return sections
+
+
+def doc_sections(keyword):
+    root, files = _doc_files()
+    all_sections = []
+    for path in files:
+        all_sections.extend(_scan_markdown_sections(root, path))
+
+    query = keyword.strip().casefold()
+    if not query:
+        matched = [sec for sec in all_sections if sec["level"] == 2]
+    else:
+        matched = [
+            sec for sec in all_sections
+            if query in sec["heading"].casefold() or query in sec["path"].casefold()
+        ]
+        if not matched:
+            matched = [sec for sec in all_sections if query in sec["_body"].casefold()]
+            # Prefer finer level-3 sections when a level-2 parent also matches the same body text.
+            l3_spans = [(s["path"], s["start"], s["end"]) for s in matched if s["level"] == 3]
+            if l3_spans:
+                matched = [
+                    s for s in matched
+                    if s["level"] == 3 or not any(
+                        p == s["path"] and s["start"] <= st <= s["end"]
+                        for p, st, _ in l3_spans
+                    )
+                ]
+    if not matched:
+        raise ValueError(f"未找到匹配 {keyword!r} 的文档章节，可运行 avz-agent ref --doc 查看全部目录")
+    return [{k: v for k, v in sec.items() if k != "_body"} for sec in matched]
+
+
+def _format_doc_sections(rows):
+    return "\n".join(
+        f"{row['path']}  {row['range']}  {'#' * row['level']} {row['heading']}"
+        for row in rows
+    )
+
+
 def ref(args):
+    if args.doc is not None:
+        if args.items or args.fields:
+            raise ValueError("--doc 不能与实体列表或 -f 同时使用")
+        rows = doc_sections(args.doc)
+        return rows if args.json else _format_doc_sections(rows)
     if args.topics:
         if args.items or args.fields:
             raise ValueError("--topics 仅列索引，批量查表请用 --topic")
@@ -62,7 +162,7 @@ def ref(args):
         results = [_select(get_entity(slug), shared) for slug in slugs]
     else:
         if not args.items:
-            raise ValueError("请指定实体、--topic 主题或 --topics")
+            raise ValueError("请指定实体、--topic 主题、--topics 或 --doc")
         results = []
         for item in args.items:
             # C:puff and X:pot are themselves operators. A further colon binds fields.
@@ -131,6 +231,7 @@ void AScript() {{
 w9/w19 在 HugeWaveCountdown() > 0 时停止补炮。
 屋顶使用 RoofFire，统一提前 {mechanic('roof_fire_avz')} cs 预约。
 ARemovePlant 精确铲单类时显式传 std::vector<int>{{类型}}。
+无人值守原语可引入 #include <avz_auto/all.hpp>（构建与预检已自动挂载 -I cpp/ext），详见 avz-agent avz api avz_auto。
 
 可用模板
 {template_index(avz['templates'])}"""

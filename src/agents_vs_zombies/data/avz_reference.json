@@ -73,6 +73,32 @@
         "4 x 1800 = 7200 >= 6000, 单门未伤红眼至多 2 对炮即可稳收, 禁无上限连发"
       ],
       "source": ["05-tactics-to-avz2-cookbook.md#2.9", "05-tactics-to-avz2-cookbook.md#2.13", "05-tactics-to-avz2-cookbook.md#2.14", "05-tactics-to-avz2-cookbook.md#2.15", "skills/avz2-copilot/SKILL.md#关底矿工过滤"]
+    },
+    {
+      "slug": "avz-auto-cleanup",
+      "title": "avz_auto 智能收尾与出怪分流",
+      "summary": "使用 <avz_auto/smart_cleanup.hpp> 与 DetectZombieProfile 替代手写收尾协程; 含在途炮弹账本、加权窗口与留炮底线",
+      "layers": ["layer2", "layer3"],
+      "code": "#include <avz.h>\n#include <avz_auto/smart_cleanup.hpp>\n\n// 使用 avz_auto 零宏原语完成开局出怪分流与 w9/w19/w20 智能收尾:\n// 1) DetectZombieProfile() 读取 00/0G/G0/GG 档位与特怪标志;\n// 2) SmartCleanup::Launch(cfg) 内建 25-50 cs 轮询、在途炮弹预扣血、\n//    1D 加权窗口拆双炮及 w9/w19 HugeWaveCountdown() > 0 守卫。\nvoid ScheduleAutoCleanup() {\n    for (int w : {9, 19, 20}) {\n        AConnect(ATime(w, 1200), [w] {\n            avz_auto::SmartCleanup::Config cfg;\n            cfg.reserve_cobs = (w == 20) ? 0 : 2;\n            cfg.min_hold_time = (w == 20) ? 0 : 600;\n            cfg.target_ready_cobs = (w == 20) ? 2 : 4;\n            avz_auto::SmartCleanup::Launch(cfg);\n        });\n    }\n}\n\nvoid AScript() {\n    const auto profile = avz_auto::DetectZombieProfile();\n    ASelectCards({AICE_SHROOM, ACOFFEE_BEAN, ACHERRY_BOMB, APUFF_SHROOM});\n    aCobManager.AutoSetList();\n    (void)profile;\n    ScheduleAutoCleanup();\n}",
+      "pitfalls": [
+        "SmartCleanup 假定主循环已处理特怪与满血巨人, 默认 ignore_types 排除矿工、小鬼、蹦极、气球",
+        "默认严守 reserve_cobs 不透支下波炮表; 如需临界保炮须显式设 allow_break_reserve = true",
+        "min_hold_time 从 Launch 时刻起算, 非波内绝对时刻"
+      ],
+      "source": ["cpp/ext/avz_auto/threat_query.hpp", "cpp/ext/avz_auto/smart_cleanup.hpp"]
+    },
+    {
+      "slug": "avz-auto-defense",
+      "title": "avz_auto 常驻垫材、安全种植与门控修补",
+      "summary": "使用 <avz_auto/all.hpp> 组合 ATickRunner 常驻守护 (SmartFodder / AutoRepair) 与 SafePlant / SafeRemove",
+      "layers": ["layer3"],
+      "code": "#include <avz.h>\n#include <avz_auto/all.hpp>\n\n// SmartFodder 与 AutoRepair 均为整轮 ATickRunner 控制器, 随轮次自动重置,\n// 不占用 ACoLaunch 协程配额且不维护全局共享状态。\nnamespace {\navz_auto::SmartFodder gFodder;\navz_auto::AutoRepair gRepair;\n} // namespace\n\nvoid AScript() {\n    ASelectCards({ATALL_NUT, ALILY_PAD, APUMPKIN, APUFF_SHROOM,\n                  ASUN_SHROOM, ASCAREDY_SHROOM, AKERNEL_PULT, ACOB_CANNON});\n    aCobManager.AutoSetList();\n\n    avz_auto::SmartFodder::Config fcfg;\n    fcfg.rows = {1, 2, 5, 6};\n    fcfg.col = 7;\n    fcfg.trigger_x = 620;\n    fcfg.shovel_delay_cs = 80;\n    gFodder.Start(fcfg);\n\n    avz_auto::AutoRepair::Config rcfg;\n    rcfg.targets = {{3, 8, ATALL_NUT, 0.5, 0}, {4, 8, ATALL_NUT, 0.5, 0}};\n    rcfg.min_sun = 1000;\n    rcfg.replace_cobs = true;\n    rcfg.allow_giants = false;\n    gRepair.Start(rcfg);\n\n    // SafePlant 自动补水路睡莲/屋顶花盆并支持模仿者回退; SafeRemove 避开重载误铲\n    avz_auto::SafePlant(ATALL_NUT, 3, 8);\n    avz_auto::SafeRemove(1, 9, APUFF_SHROOM);\n}",
+      "pitfalls": [
+        "SmartFodder 与 AutoRepair 对象寿命须覆盖整轮战斗 (置于全局或匿名命名空间, 勿作局部变量)",
+        "AutoRepair 换炮仅在无巨人轮次 (除非 allow_giants=true) 且残血炮进入冷却 35/36 时触发",
+        "SmartFodder 仅使用原卡保持稳定 APlant::Id, 定时铲除不会误铲脚下睡莲、花盆或南瓜"
+      ],
+      "source": ["cpp/ext/avz_auto/safe_plant.hpp", "cpp/ext/avz_auto/smart_fodder.hpp", "cpp/ext/avz_auto/auto_repair.hpp"]
     }
   ],
   "apis": [
@@ -364,6 +390,74 @@
         "可用 SetTypeList 筛选收集类型; 跨轮重入前同样需停止"
       ],
       "source": ["05-tactics-to-avz2-cookbook.md#1.2"]
+    },
+    {
+      "symbol": "avz_auto::QueryThreats",
+      "signature": "ThreatSnapshot QueryThreats(const ThreatConfig& cfg = {}) / CurrentField() / CountReadyCobs() / NextCobRecoverTime() / CountStoredIce() / HighRisk(int type)",
+      "header": "avz_auto/threat_query.hpp",
+      "purpose": "avz_auto 只读单帧态势查询: 自动识别六大场景与屋顶飞行时间、推导每路防线 defense_x 并计算僵尸 TTC/Deadline",
+      "pitfalls": [
+        "Threat::zombie 指针仅在当前帧有效, 禁止跨帧缓存",
+        "defense_col / row_defense_col 为 1 起列号并取该列右边缘; 精确像素用 defense_x 覆写",
+        "builder.py 与 check-script 已自动注入 -I cpp/ext, 直接 #include <avz_auto/threat_query.hpp> 即可"
+      ],
+      "source": ["cpp/ext/avz_auto/threat_query.hpp"]
+    },
+    {
+      "symbol": "avz_auto::DetectZombieProfile",
+      "signature": "ZombieProfile DetectZombieProfile() -> {Profile tier (k00/k0G/kG0/kGG), has_dolphin, has_balloon, has_bungee, has_digger, has_zomboni, has_gargantuar, has_giga, has_jack, has_catapult, has_football}",
+      "header": "avz_auto/threat_query.hpp",
+      "purpose": "avz_auto 开局出怪画像: 读取 AGetZombieTypeList() 输出双巨人组合档位与特怪标志, 用于单文件脚本分支分流",
+      "pitfalls": [
+        "两巨人标志顺序与 check-plan 一致: 首字符红眼、次字符白眼 (kG0=仅红眼, k0G=仅白眼)",
+        "策略脚本禁止硬编码 ASetZombies(), 仅靠 DetectZombieProfile() 响应出怪列表"
+      ],
+      "source": ["cpp/ext/avz_auto/threat_query.hpp"]
+    },
+    {
+      "symbol": "avz_auto::SmartCleanup",
+      "signature": "SmartCleanup::Run(Config) / SmartCleanup::Launch(Config) (Config: reserve_cobs, min_hold_time, target_ready_cobs, target_stored_ice, poll_interval_cs, debounce_cs, margin_cs, allow_break_reserve, on_cob_shortage, on_reserve_broken)",
+      "header": "avz_auto/smart_cleanup.hpp",
+      "purpose": "avz_auto 波次级 MPC 智能收尾协程 (替代 RecoverFire): 25-50 cs 轮询、在途炮弹账本预扣 1800 血、1D 加权窗口拆双炮与波次自动退出守卫",
+      "pitfalls": [
+        "默认 ignore_types 排除矿工/小鬼/蹦极/气球, 假定主循环已处理特怪与满血巨人",
+        "min_hold_time 从 Launch 调用起算; w9/w19 自动判 HugeWaveCountdown() > 0, 普通波判 RefreshCountdown() <= 200",
+        "严守 reserve_cobs, 仅在 allow_break_reserve=true 且高危怪 TTC <= flight + critical_margin_cs 时破底线"
+      ],
+      "source": ["cpp/ext/avz_auto/smart_cleanup.hpp"]
+    },
+    {
+      "symbol": "avz_auto::SafePlant",
+      "signature": "PlantStatus SafePlant(APlantType card, int row, int col, bool allow_copy = true, APlant** planted = nullptr) / SafeRemove(row, col, type | vector<int>)",
+      "header": "avz_auto/safe_plant.hpp",
+      "purpose": "avz_auto 安全种植与精准铲除: 水路自动补睡莲、屋顶自动补花盆、支持原卡与模仿者冷却回退, 返回 PlantStatus 不弹窗",
+      "pitfalls": [
+        "水路/屋顶若载体用模仿者种植会返回 kCarrierPending, 待变身完成后再种主植物",
+        "SafeRemove 始终转调 vector<int> 重载, 彻底规避 ARemovePlant 单参数误铲南瓜/睡莲/花盆陷阱"
+      ],
+      "source": ["cpp/ext/avz_auto/safe_plant.hpp"]
+    },
+    {
+      "symbol": "avz_auto::SmartFodder",
+      "signature": "SmartFodder::Start(Config) / Stop() (Config: rows, col, trigger_x, shovel_delay_cs, cell_cooldown_cs, cards, filter)",
+      "header": "avz_auto/smart_fodder.hpp",
+      "purpose": "avz_auto 常驻动态垫材控制器 (ATickRunner): 高危怪越过 trigger_x 时自动选可用低费卡垫材并经 shovel_delay_cs 精准铲除",
+      "pitfalls": [
+        "控制器实例须保持整轮有效寿命 (勿声明为 AScript 内局部变量)",
+        "仅种植原卡并校验 APlant::Id, 定时铲除不会误铲脚下睡莲、花盆或南瓜"
+      ],
+      "source": ["cpp/ext/avz_auto/smart_fodder.hpp"]
+    },
+    {
+      "symbol": "avz_auto::AutoRepair",
+      "signature": "AutoRepair::Start(Config) / Stop() / Replacing() (Config: targets, min_sun, danger_radius_px, replace_cobs, allow_giants, cob_replace_min_sun, cob_hp_ratio, on_cob_abort)",
+      "header": "avz_auto/auto_repair.hpp",
+      "purpose": "avz_auto 常驻门控修补与受控换炮控制器 (ATickRunner): 高阳光低威胁下修南瓜/高坚果/载体, 并在冷却态 (State 35/36) 原地重种残血玉米炮",
+      "pitfalls": [
+        "不封装原生 APlantFixer; 阳光不足或周边有高危怪时自动跳过修补",
+        "换炮默认要求无巨人轮次 (Profile::k00) 且带齐玉米炮与玉米投手卡, 超时或中止自动恢复 AutoSetList()"
+      ],
+      "source": ["cpp/ext/avz_auto/auto_repair.hpp"]
     }
   ]
 }

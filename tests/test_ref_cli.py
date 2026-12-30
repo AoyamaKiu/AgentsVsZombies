@@ -101,7 +101,7 @@ class GuideTests(QueryCase):
         self.assertIn(len(text.splitlines()), range(70, 91))
         for key in ("601 cs", "401 + 200 cs", "3475 cs", "373/378", "359~392", "RoofFire 387",
                     "100 cs", "1800 HP", "3000/6000", "半血", "w9/w19", "HugeWaveCountdown() > 0",
-                    "AScript()", "ref --topic", "calc", "avz", "help"):
+                    "AScript()", "ref --topic", "ref --doc", "calc", "avz_auto", "help"):
             self.assertIn(key, text)
         result = self.query("brief")
         self.assertEqual(result["topics"], data.load_topics())
@@ -178,8 +178,32 @@ class RefTests(QueryCase):
     def test_errors(self):
         self.assertIn("sunflower", self.cli("ref peashooter sunflower", 2))
         for args in ("", "giga:nope", "giga:hp+", "giga -f invalid", "--topic bogus",
-                     "giga --topics", "--topic ash_and_cob giga", "--topics --topic giants_and_imp"):
+                     "giga --topics", "--topic ash_and_cob giga", "--topics --topic giants_and_imp",
+                     "--doc 轨道 giga", "--doc --topic ash_and_cob", "--doc nonexistent_xyz_heading"):
             self.cli("ref " + args, 2)
+
+    def test_doc_line_ranges(self):
+        toc = self.query("ref --doc")
+        self.assertTrue(toc)
+        for sec in toc:
+            path = ROOT / sec["path"]
+            self.assertTrue(path.is_file(), sec["path"])
+            lines = path.read_text(encoding="utf-8").splitlines()
+            self.assertGreaterEqual(sec["start"], 1)
+            self.assertLessEqual(sec["start"], sec["end"])
+            self.assertLessEqual(sec["end"], len(lines))
+            self.assertEqual(sec["range"], f"L{sec['start']}-L{sec['end']}")
+            first = lines[sec["start"] - 1].lstrip()
+            self.assertTrue(first.startswith("#" * sec["level"] + " "), (sec, first))
+            self.assertIn(sec["heading"], first)
+        orbit = self.query("ref --doc 轨道")
+        self.assertTrue(any("03-orbit-and-rhythm-theory.md" in s["path"] for s in orbit))
+        text = self.cli("ref --doc 轨道")
+        self.assertIn("L", text)
+        self.assertIn("03-orbit-and-rhythm-theory.md", text)
+        # Body fallback finds symbols not in heading titles.
+        body_hit = self.query("ref --doc HugeWaveCountdown")
+        self.assertTrue(body_hit)
 
 
 class AvzTests(QueryCase):

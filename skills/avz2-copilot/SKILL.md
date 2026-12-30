@@ -16,6 +16,33 @@ description: >-
 
 安装本项目后，以下命令均可直接用 `avz-agent`（或 `python -m agents_vs_zombies`）调用。
 
+## 开工速查与低上下文检索路由
+
+新会话接手阵型设计、调波或写脚本时，按「总纲 → 点查 → 定点精读」三级路由按需拉取信息，**严禁一上来通读整篇 `docs/knowledge/`**：
+
+```powershell
+# 1. 开工首条必跑：80 行掌握核心机制硬红线、工具路由与分主题查表索引
+avz-agent brief
+
+# 2. 点查实体/常量/专题（支持中文、别名、数字常量、字段筛选与 --json）
+avz-agent ref 红眼 3475
+avz-agent ref giga:hp+speed sunflower -f sun
+avz-agent ref --topic giants_and_imp
+
+# 3. 理论机制定点精读：先查精确行号区间，再按 L{start}-L{end} 局部读文档
+avz-agent ref --doc 轨道
+avz-agent ref --doc
+
+# 4. 原子计算：禁止心算位移、落点覆盖与屋顶/泳池炮飞时刻
+avz-agent calc hp-chunk giga 550 --snow --ice 200 600 --aim 8.2 --ash 1
+avz-agent calc cob --scene RE --tail 5 --aim 6.25 --hit 550
+
+# 5. AvZ2 与 avz_auto 零宏原语速查
+avz-agent avz help
+avz-agent avz template avz-auto-cleanup
+avz-agent avz api avz_auto
+```
+
 ## 职责边界
 
 协作遵循「人类主导设计、智能体协同落实」原则。
@@ -64,7 +91,7 @@ LLM 使用英文 CoT 推理、编写 `.pvzt` 计划或生成 `AvZ2` 代码时，
 | :--- | :--- | :--- |
 | **Layer 1 · 参数表与精简主循环** | 集中声明波长、激活时刻、空炸偏移与落点常量（`constexpr` / 参数结构体），并以固定时序注册常规波（如 `w3–w8`、`w11–w18`） | **零僵尸遍历、零等炮协程**，与 `.pvzt` 常规波严格一一对应；调参仅改参数表 |
 | **Layer 2 · 特波与分支隔离区** | 承载非周期波（`w1`、`w9`/`w19`、`w10`、`w20`）及出怪分支（如「有巨人 / 无巨人」分流） | 显式注明波间炮表边界（例如 `w9` 结束时须保留的 `w10` 就绪炮数），禁止向主循环回灌状态或覆写常规波调度 |
-| **Layer 3 · 只读遍历谓词与单一状态机** | 提供无状态战场查询结构体（如 `QueryLaneThreat` 统一封装 `aAliveZombieFilter` 与公共过滤口径），以及单入口收尾/修补/垫材状态机 | 禁止在多处复制 `aAliveZombieFilter` 导致过滤口径漂移；同一职责（如关底收尾）禁止并存多个竞争计时器或叠发协程 |
+| **Layer 3 · 只读遍历谓词与单一状态机** | 优先复用 `#include <avz_auto/...>` 零宏原语（`threat_query.hpp`、`smart_cleanup.hpp`、`safe_plant.hpp`、`smart_fodder.hpp`、`auto_repair.hpp`），或维护单一无状态查询与单入口状态机 | 禁止在多处复制 `aAliveZombieFilter` 导致过滤口径漂移；同一职责（如关底收尾）禁止并存多个竞争计时器或叠发协程 |
 
 ### 四阶修复升级梯（L0 → L3）
 
@@ -136,9 +163,10 @@ avz-agent gen-script <plan.pvzt> --output scripts/<name>.cpp
 
 随后按用户确认的策略，遵循上方「三层脚本架构」在脚本对应分区补全动态逻辑（Layer 1 仅微调参数表、Layer 2 扩展特波与分支、Layer 3 集中维护统一只读查询与单状态机）。手工修改或扩展时严格遵守以下边界与防坑清单。
 
-#### 运行底座解耦约束
+#### 运行底座解耦与 `avz_auto` 原语约束
 
-- 仅包含 `#include <avz.h>` 及必要的标准库头文件（严禁引入 `<dsl/shorthand.h>` 或旧版 AvZ1 头文件）
+- 仅包含 `#include <avz.h>`、仓库公共零宏原语 `#include <avz_auto/...>`（`builder.py` 与 `check-script` 已自动挂载 `-I cpp/ext`）及必要的标准库头文件（严禁引入 `<dsl/shorthand.h>` 或旧版 AvZ1 头文件）
+- 无人值守脚本的出怪分流（`DetectZombieProfile`）、态势快照（`QueryThreats`）、残怪智能收尾（`SmartCleanup`，假定主循环已清特怪与满血巨人）、载体安全种植与铲除（`SafePlant` / `SafeRemove`）、常驻垫材（`SmartFodder`）与门控修补/冷却态换炮（`AutoRepair`）优先复用 `avz_auto`，避免反复手写易错长协程（用法见 `avz-agent avz api avz_auto`）
 - 严禁调用 `AEnterGame(`、`ASetReloadMode(`、`ABackToMain(`、`ASetZombies(`、`ASetGameSpeed(`
 - 严禁直接修改内存强制布阵；生命周期、出怪注入、倍速控制与遥测采集统一由运行底座负责
 
@@ -199,6 +227,7 @@ avz-agent run --script scripts/<name>.cpp --lineup <CODE> --rounds 3 --speed 3
 | `docs/check-plan.md` | `check-plan` 物理推演口径、推演态血量块与 `gen-script` 详细规范 |
 | `docs/knowledge/05-tactics-to-avz2-cookbook.md` | 人类战术理念到 `AvZ2` 代码的确定性映射手册 |
 | `docs/knowledge/01-entities-and-numbers.md` | 植物、僵尸与时序数值单一事实源 |
+| `cpp/ext/avz_auto/` | 零宏纯 C++20 无人值守原语库（`threat_query`、`smart_cleanup`、`safe_plant`、`smart_fodder`、`auto_repair`、`all`） |
 | `external/AsmVsZombies/inc/` | 官方 `AvZ2` 头文件与准确 API 签名 |
 | `examples/pe10.pvzt`、`examples/pe24.pvzt` | `.pvzt` 离线波次计划标准样例（同目录附等价 `.json`） |
 | `scripts/pe10_classic_pure.cpp`、`scripts/pe24_pure.cpp` | 通过真机验证的纯净 `AvZ2` 策略脚本范本 |

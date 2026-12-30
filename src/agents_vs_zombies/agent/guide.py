@@ -29,14 +29,16 @@ def _overview():
   avz-agent help rhythm     节奏命名、波长与冷却
   avz-agent avz help        C++20 骨架与脚本守卫
   avz-agent ref --topics    主题索引和推荐命令
+  avz-agent ref --doc [词]  理论文档章节与精确行号索引
 
 按需检索
   avz-agent ref --topic ash_and_cob -f sun cd interval lead
+  avz-agent ref --doc 轨道
   avz-agent ref giga:hp+speed sunflower -f sun
   avz-agent calc hp-chunk 红眼 550 900 --snow --ice 200 600
   avz-agent calc cob --scene RE --tail 5 --aim 6.25 --hit 550
-  avz-agent avz template main-loop
-  avz-agent avz api ARemovePlant --json""".splitlines())
+  avz-agent avz template avz-auto-cleanup
+  avz-agent avz api avz_auto --json""".splitlines())
     return "\n".join(lines)
 
 
@@ -114,10 +116,11 @@ def brief(args):
         "查实体与常量  avz-agent ref 红眼 3475",
         "按实体选字段  avz-agent ref giga:hp+speed sunflower -f sun",
         "查一组专题    avz-agent ref --topic giants_and_imp",
+        "查理论行号    avz-agent ref --doc 轨道",
         "算血量块      avz-agent calc hp-chunk giga 550 --aim 8.2 --ash 1",
         "算发炮时刻    avz-agent calc cob --scene PE --row 3 --hit 550",
-        "查脚本模板    avz-agent avz template main-loop",
-        "查接口陷阱    avz-agent avz api RoofFire",
+        "查脚本模板    avz-agent avz template avz-auto-cleanup",
+        "查接口与原语  avz-agent avz api avz_auto",
         "查命令与专题  avz-agent help",
     ]
     topics = load_topics()

@@ -207,17 +207,33 @@ class TopicReferenceTests(unittest.TestCase):
 
 class AvzReferenceTests(unittest.TestCase):
     REQUIRED_TEMPLATES = {"main-loop", "special-wave", "threat-query",
-                          "fodder", "safe-fire"}
+                          "fodder", "safe-fire", "avz-auto-cleanup",
+                          "avz-auto-defense"}
     AVZ1_BANNED = ("SetTime(", "OpenMultipleEffective(", "pao_operator",
                    "ice_filler.", "InsertTimeOperation(", "GetRunningWave(")
     REQUIRED_APIS = {"aCobManager", "aCobManager.RoofFire", "aCobManager.Skip",
                      "aIceFiller", "aAliveZombieFilter", "ACard",
                      "ARemovePlant", "AConnect", "ACoLaunch",
-                     "AGetMainObject", "ANowWave", "AIce3"}
+                     "AGetMainObject", "ANowWave", "AIce3",
+                     "avz_auto::QueryThreats", "avz_auto::DetectZombieProfile",
+                     "avz_auto::SmartCleanup", "avz_auto::SafePlant",
+                     "avz_auto::SmartFodder", "avz_auto::AutoRepair"}
 
     def test_template_set(self):
         self.assertEqual({t["slug"] for t in AVZ["templates"]},
                          self.REQUIRED_TEMPLATES)
+
+    def test_avz_auto_symbols_match_headers(self):
+        ext_root = ROOT / "cpp" / "ext"
+        avz_auto_apis = [a for a in AVZ["apis"] if a["header"].startswith("avz_auto/")]
+        self.assertGreaterEqual(len(avz_auto_apis), 6)
+        for entry in avz_auto_apis:
+            header = ext_root / entry["header"]
+            self.assertTrue(header.is_file(), f"missing header {entry['header']}")
+            text = header.read_text(encoding="utf-8")
+            symbol = entry["symbol"].removeprefix("avz_auto::")
+            self.assertRegex(text, rf"\b{re.escape(symbol)}\b",
+                             f"{entry['symbol']} not found in {entry['header']}")
 
     def test_templates_pure_avz2(self):
         for t in AVZ["templates"]:
@@ -367,8 +383,8 @@ class CoverageTests(unittest.TestCase):
         self.assertGreaterEqual(len(ZOMBIES), 20)
         self.assertGreaterEqual(len(MECHANICS), 50)
         self.assertGreaterEqual(len(TOPICS), 9)
-        self.assertEqual(len(AVZ["templates"]), 5)
-        self.assertGreaterEqual(len(AVZ["apis"]), 20)
+        self.assertGreaterEqual(len(AVZ["templates"]), 7)
+        self.assertGreaterEqual(len(AVZ["apis"]), 30)
 
     def test_workorder_named_mechanics(self):
         slugs = {m["slug"] for m in MECHANICS}

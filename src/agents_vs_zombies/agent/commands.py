@@ -44,6 +44,8 @@ def register(group):
     topics = ref.add_mutually_exclusive_group()
     topics.add_argument("--topic", help="按主题批量查表")
     topics.add_argument("--topics", action="store_true", help="列出全部主题")
+    topics.add_argument("--doc", nargs="?", const="", default=None, metavar="keyword",
+                        help="按关键词查公开文档章节与精确行号区间，留空列全部主章节")
 
     actions = group.add_parser("avz", help="AvZ2 C++20 速查").add_subparsers(required=True)
     _command(actions, "help", "语法与高频陷阱", reference.avz_help, json_output=False)

@@ -95,13 +95,13 @@
     },
     {
       "slug": "avz2_pitfalls",
-      "title": "AvZ2 脚本陷阱与规范",
-      "summary": "续档初始化位置、HugeWaveCountdown 收尾守卫等 315ca32 规范; 模板与 API 陷阱详见 avz-agent avz",
+      "title": "AvZ2 脚本陷阱与 avz_auto 原语",
+      "summary": "续档初始化、HugeWaveCountdown 守卫及 <avz_auto/...> 无人值守原语; 模板与 API 详见 avz-agent avz",
       "entries": ["prewave_flag_countdown", "huge_wave_countdown", "round_transition", "coral_delay", "ice3"],
       "recommended_commands": [
         "avz-agent avz help",
-        "avz-agent avz template special-wave",
-        "avz-agent avz api ARemovePlant"
+        "avz-agent avz template avz-auto-cleanup",
+        "avz-agent avz api avz_auto"
       ]
     }
   ]
