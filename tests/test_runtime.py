@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import redirect_stdout
+from dataclasses import replace
 from io import StringIO
 import json
 import os
@@ -22,6 +23,7 @@ from agents_vs_zombies.cli import build_parser, main
 from agents_vs_zombies.parser import parse_lineup
 from agents_vs_zombies.paths import find_repo_root
 from agents_vs_zombies.runtime import (
+    builder,
     BACKUP_SUFFIX,
     SCENE_SAVE_SPECS,
     SessionOptions,
@@ -60,6 +62,62 @@ from agents_vs_zombies.runtime.workspace import (
 
 # [PE] 二十四炮 RFC 1437 lineup code
 PE24_CODE = "LI43bJyUlNTYBS00RdPXWnxsNHHS3FlXRbJUVHQGQ8pW"
+
+
+class TestScriptBuild(unittest.TestCase):
+    def test_extension_dependencies_are_private_to_script(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tool = root / "tool"
+            tool.touch()
+            cfg = replace(load_runtime_config(root=ROOT), repo_root=root, compiler=tool,
+                          archiver=tool, build_dir=root / "build", avz_dir=root / "avz",
+                          harness_dir=root / "harness", injector_dir=root / "injector")
+            ext = root / "cpp" / "ext"
+            header = ext / "avz_auto" / "all.hpp"
+            inc = cfg.avz_dir / "inc"
+            for directory in (header.parent, inc, cfg.avz_dir / "src", cfg.harness_dir, cfg.injector_dir):
+                directory.mkdir(parents=True)
+            for directory in (cfg.avz_dir / "src", cfg.harness_dir, cfg.injector_dir):
+                (directory / "base.cpp").touch()
+            header.write_bytes(b"abc")
+            script = root / "策略.cpp"
+            script.write_bytes(b"one")
+            commands = {}
+
+            def run(cmd, *, env, label):
+                commands[label] = cmd
+                Path(cmd[2] if cmd[1] == "rcs" else cmd[-1]).touch()
+
+            with patch.object(builder, "_run_tool", side_effect=run):
+                first = builder.build_session(cfg, script)
+                self.assertEqual(commands["compile 策略.cpp"][-8:-4], ["-I", str(inc), "-I", str(ext)])
+                for label in ("compile libavz:base.cpp", "compile libagent_harness:base.cpp", "build injector.exe"):
+                    self.assertNotIn(str(ext), commands[label])
+                commands.clear()
+                self.assertEqual(builder.build_session(cfg, script).rebuilt, ())
+                self.assertFalse(commands)
+                stamp = header.stat()
+                header.write_bytes(b"def")
+                os.utime(header, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+                self.assertEqual(builder.build_session(cfg, script).rebuilt, ("script.o", first.session_dll.name))
+                self.assertEqual(list(commands), ["compile 策略.cpp", "link run_session.dll"])
+                os.utime(header, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 2_000_000_000))
+                self.assertIn("script.o", builder.build_session(cfg, script).rebuilt)
+                for suffix in (".h", ".inl"):
+                    header.with_suffix(suffix).touch()
+                    self.assertIn("script.o", builder.build_session(cfg, script).rebuilt)
+                script.write_bytes(b"two")
+                self.assertIn("script.o", builder.build_session(cfg, script).rebuilt)
+                self.assertEqual((first.script_obj.parent / "user_script.cpp").read_bytes(), b"two")
+                first.script_obj.unlink()
+                self.assertIn("script.o", builder.build_session(cfg, script).rebuilt)
+                first.session_dll.unlink()
+                self.assertEqual(builder.build_session(cfg, script).rebuilt, (first.session_dll.name,))
+                (cfg.harness_dir / "base.cpp").write_bytes(b"new")
+                self.assertEqual(builder.build_session(cfg, script).rebuilt,
+                                 ("libagent_harness.a", first.session_dll.name))
+                self.assertIn("script.o", builder.build_session(cfg, script, force_base=True).rebuilt)
 
 
 class TestRuntimeConfigAndDoctor(unittest.TestCase):

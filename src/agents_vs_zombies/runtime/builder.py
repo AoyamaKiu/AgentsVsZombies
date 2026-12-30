@@ -82,6 +82,8 @@ def _fingerprint_inputs(
     include_dirs: Sequence[Path],
     flags: Sequence[str],
     compiler: Path,
+    *,
+    hash_contents: bool = False,
 ) -> str:
     """Compute a deterministic cache key from source/header mtimes, sizes, and compiler flags."""
     digest = hashlib.sha256()
@@ -93,6 +95,8 @@ def _fingerprint_inputs(
         st = src.stat()
         digest.update(b"\nS:")
         digest.update(f"{src}:{st.st_size}:{st.st_mtime_ns}".encode("utf-8"))
+        if hash_contents:
+            digest.update(hashlib.sha256(src.read_bytes()).digest())
     for inc in sorted(include_dirs):
         if not inc.is_dir():
             continue
@@ -101,6 +105,8 @@ def _fingerprint_inputs(
                 st = hdr.stat()
                 digest.update(b"\nH:")
                 digest.update(f"{hdr}:{st.st_size}:{st.st_mtime_ns}".encode("utf-8"))
+                if hash_contents:
+                    digest.update(hashlib.sha256(hdr.read_bytes()).digest())
     return digest.hexdigest()
 
 
@@ -284,7 +290,13 @@ def build_session(
 
     # Copy script to an ASCII filename inside session_dir so non-ASCII script paths never trip clang.
     staged_script = session_dir / "user_script.cpp"
-    staged_script.write_bytes(script_path.read_bytes())
+    avz_inc_dir = config.avz_dir / "inc"
+    ext_dir = config.repo_root / "cpp" / "ext"
+    flags = (*COMMON_CXX_FLAGS, *SCRIPT_EXTRA_FLAGS)
+    script_key = _fingerprint_inputs(
+        [script_path], (avz_inc_dir, ext_dir), flags, compiler, hash_contents=True
+    )
+    script_stamp = session_dir / "script.o.json"
 
     script_obj = session_dir / "script.o"
     session_dll = output_dll if output_dll is not None else (session_dir / "run_session.dll")
@@ -292,16 +304,22 @@ def build_session(
 
     compile_cmd = [
         str(compiler),
-        *COMMON_CXX_FLAGS,
-        *SCRIPT_EXTRA_FLAGS,
+        *flags,
         "-I",
-        str(config.avz_dir / "inc"),
+        str(avz_inc_dir),
+        "-I",
+        str(ext_dir),
         "-c",
         str(staged_script),
         "-o",
         str(script_obj),
     ]
-    _run_tool(compile_cmd, env=env, label=f"compile {script_path.name}")
+    if force_base or not _cache_matches(script_stamp, script_obj, script_key):
+        script_stamp.unlink(missing_ok=True)
+        staged_script.write_bytes(script_path.read_bytes())
+        _run_tool(compile_cmd, env=env, label=f"compile {script_path.name}")
+        _write_stamp(script_stamp, script_key)
+        rebuilt.append(script_obj.name)
 
     # Whole-archive keeps self-registering AOrdered*Hook objects in libagent_harness.a
     # and DllMain / __AScriptHook in libavz.a alive during static linking.
@@ -317,8 +335,16 @@ def build_session(
         "-o",
         str(session_dll),
     ]
-    _run_tool(link_cmd, env=env, label=f"link {session_dll.name}")
-    rebuilt.append(session_dll.name)
+    # Keep a separate link stamp so a failed link or a changed output path retries.
+    link_stamp = session_dir / "link.json"
+    link_key = _fingerprint_inputs(
+        [script_obj, harness_lib, avz_lib], (), [*link_cmd, script_key], compiler
+    )
+    if rebuilt or not _cache_matches(link_stamp, session_dll, link_key):
+        link_stamp.unlink(missing_ok=True)
+        _run_tool(link_cmd, env=env, label=f"link {session_dll.name}")
+        _write_stamp(link_stamp, link_key)
+        rebuilt.append(session_dll.name)
 
     return BuildArtifacts(
         build_dir=build_dir,

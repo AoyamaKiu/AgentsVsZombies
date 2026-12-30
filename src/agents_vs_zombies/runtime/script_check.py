@@ -1065,7 +1065,7 @@ def parse_clang_diagnostics(
                 continue
             continue
 
-        if _is_filtered_warning(file_str, sev, msg):
+        if avz_inc_dir is None and _is_filtered_warning(file_str, sev, msg):
             skip_notes_for_filtered = True
             continue
         skip_notes_for_filtered = False
@@ -1129,6 +1129,7 @@ def _run_clang_syntax_check(
     )
     compiler = config.compiler
     avz_inc = config.avz_dir / "inc"
+    ext_dir = config.repo_root / "cpp" / "ext"
 
     if compiler is None or not compiler.is_file():
         return (
@@ -1181,6 +1182,8 @@ def _run_clang_syntax_check(
             "-Wextra",
             "-I",
             str(avz_inc),
+            "-I",
+            str(ext_dir),
             str(target_path),
         ]
         try:

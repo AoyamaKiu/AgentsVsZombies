@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from agents_vs_zombies.cli import main
 from agents_vs_zombies.runtime.script_check import (
+    _run_clang_syntax_check,
     check_script_file,
     check_script_text,
     format_script_check_zh,
@@ -482,6 +483,29 @@ class TestStaticChecks(unittest.TestCase):
 
 
 class TestClangIntegrationAndCLI(unittest.TestCase):
+    def test_extension_include_keeps_local_warnings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            inc = root / "avz" / "inc"
+            inc.mkdir(parents=True)
+            (inc / "avz.h").touch()
+            ext = root / "cpp" / "ext"
+            cfg = MagicMock(repo_root=root, avz_dir=inc.parent, compiler=Path(sys.executable),
+                            llvm_mingw_dir=None, build_dir=root)
+            with (patch("agents_vs_zombies.runtime.script_check.load_runtime_config", return_value=cfg),
+                  patch("agents_vs_zombies.runtime.script_check.subprocess.run") as run):
+                run.return_value.returncode = 0
+                run.return_value.stdout = ""
+                run.return_value.stderr = (
+                    f"{ext / 'probe.hpp'}:2:1: warning: extension warning\n"
+                    f"{ext / 'avz_time_queue.h'}:3:1: warning: comparison [-Wsign-compare]\n"
+                    f"{inc / 'avz_time_queue.h'}:3:1: warning: comparison [-Wsign-compare]\n"
+                )
+                checked, _, findings = _run_clang_syntax_check(Path(__file__))
+                self.assertTrue(checked)
+                self.assertEqual(run.call_args.args[0][-5:-1], ["-I", str(inc), "-I", str(ext)])
+                self.assertEqual([f.rule for f in findings], ["clang_warning", "clang_warning"])
+
     def test_parse_clang_filters_time_queue_sign_compare(self):
         stderr = (
             "In file included from E:\\repo\\scripts\\test.cpp:1:\n"
