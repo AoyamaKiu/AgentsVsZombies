@@ -201,6 +201,15 @@ class RefTests(QueryCase):
         text = self.cli("ref --doc 轨道")
         self.assertIn("L", text)
         self.assertIn("03-orbit-and-rhythm-theory.md", text)
+        indexed_paths = {s["path"] for s in toc}
+        for required in (
+            "docs/avz-auto-guide.md",
+            "docs/cli-query-guide.md",
+            "docs/architecture.md",
+            "docs/algorithms/ir-and-envelope.md",
+            "docs/knowledge/lineups/01-beginner-basics.md",
+        ):
+            self.assertIn(required, indexed_paths)
         # Body fallback finds symbols not in heading titles.
         body_hit = self.query("ref --doc HugeWaveCountdown")
         self.assertTrue(body_hit)

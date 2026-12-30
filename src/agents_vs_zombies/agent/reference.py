@@ -58,14 +58,23 @@ def _doc_files():
     docs_dir = root / "docs"
     if not docs_dir.is_dir():
         raise ValueError("未找到仓库 docs/ 目录")
-    files = []
-    knowledge = docs_dir / "knowledge"
-    if knowledge.is_dir():
-        files.extend(p for p in sorted(knowledge.glob("*.md")) if p.name.casefold() != "readme.md")
-    for name in ("pvzt-guide.md", "check-plan.md"):
-        candidate = docs_dir / name
-        if candidate.is_file():
-            files.append(candidate)
+
+    def _group_order(path):
+        rel = path.relative_to(docs_dir).as_posix()
+        if rel.startswith("knowledge/lineups/"):
+            return (1, rel)
+        if rel.startswith("knowledge/"):
+            return (0, rel)
+        if "/" not in rel:
+            return (2, rel)
+        if rel.startswith("algorithms/"):
+            return (3, rel)
+        return (4, rel)
+
+    files = sorted(
+        (p for p in docs_dir.rglob("*.md") if p.name.casefold() != "readme.md"),
+        key=_group_order,
+    )
     return root, files
 
 
