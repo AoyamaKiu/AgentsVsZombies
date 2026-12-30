@@ -14,24 +14,27 @@ from functools import lru_cache
 from math import ceil, inf, isqrt, log, sqrt
 
 from agents_vs_zombies.analyzer.geometry import ICE, ROCK, SPIKE, TALL, WINTER, grid_x
+from agents_vs_zombies.data import blast, get_entity, initial_speed_range, mechanic, walking_speed
 from agents_vs_zombies.parser.lineup import COB
 
 # PVZ wiki 《精确数据》, 03:L121-124.
-COB_CD = 3475
+COB_CD = mechanic("cob_cd")
 # Survival repick: Board.cpp:L1233-1235,5461,5486, GameConstants.h:L41,
 # 02:L297,461. First observable countdown after the initial decrement.
-ROUND_TRANSITION_CS = 600 - 1
+ROUND_TRANSITION_CS = mechanic("round_transition")
 ROOF = ("RE", "ME")
-ROOF_FLIGHT = ((515, 359), (499, 362), (515, 364), (499, 367),
-               (515, 369), (499, 372), (511, 373), (511, 373))
+_roof = mechanic("roof_flight_table")
+ROOF_FLIGHT = tuple(zip(_roof["threshold"], _roof["flight"], strict=True))
+_LAND, _EMPTY = map(int, mechanic("cob_flight")["land"].split("~"))
+_POOL = mechanic("cob_flight")["pool"]
 # Board.cpp:L9727-9735, Zombie.cpp:L8633-8641. HP from M1.
-ASH_DAMAGE = 1800
+ASH_DAMAGE = mechanic("ash_damage")
 # Plant.cpp:L4354-4371, Projectile.cpp:L613 (radius, row range).
-DEFAULT_BLAST = (115, 1)
-DOOM_BLAST = (250, 3)
+DEFAULT_BLAST = blast("blast_radius_cob")
+DOOM_BLAST = blast("blast_radius_doom")
 # Plant.cpp:L39,L415,L4436, 01:L94,171-173. Optimistic daytime coffee.
-ICE_CD = 5000
-COFFEE_LEAD = 298
+ICE_CD = get_entity("ice_shroom")["cd"]
+COFFEE_LEAD = mechanic("coffee_wake") + get_entity("ice_shroom")["lead"] - 1
 
 
 def stored_ice_schedule(hits, stock, empty_slots, slots, cd=ICE_CD,
@@ -73,7 +76,7 @@ def stored_ice_schedule(hits, stock, empty_slots, slots, cd=ICE_CD,
 
 def empty_lane_delay(scene, row):
     """Projectile.cpp:L548-582, 01:L135-140, 03:L121. Land only."""
-    return 0 if scene in ROOF or (scene in ("PE", "FE") and row in (3, 4)) else 3
+    return 0 if scene in ROOF or (scene in ("PE", "FE") and row in (3, 4)) else _EMPTY - _LAND
 
 
 def flight_cs(scene, row, col, tail=None):
@@ -83,14 +86,14 @@ def flight_cs(scene, row, col, tail=None):
             raise ValueError("Roof flight requires a valid cob tail column")
         threshold, base = ROOF_FLIGHT[tail - 1]
         return base + max(0, ceil((threshold - int(80 * col + .5)) / 32))
-    return 378 if scene in ("PE", "FE") and row in (3, 4) else 373
+    return _POOL if scene in ("PE", "FE") and row in (3, 4) else _LAND
 
 
 # Zombie.cpp:L131,271,285,351,394. ox,oy,width,height (01:L386-399).
-DEFAULT = (36, 0, 42, 115)
-GIANT = (-17, -38, 125, 154)
-BOX = {"football": (50, 0, 57, 115), "digger": (50, 0, 28, 115),
-       "zomboni": (0, -13, 153, 140), "giga": GIANT, "garg": GIANT}
+DEFAULT = tuple(get_entity("zombie")["hitbox"]["defense"])
+BOX = {name: tuple(get_entity(name)["hitbox"]["defense"])
+       for name in ("football", "digger", "zomboni", "giga", "garg")}
+GIANT = BOX["giga"]
 
 
 @lru_cache
@@ -152,15 +155,46 @@ def coverage(scene, op, row, name, interval, rise=0, altitude=0, altitude_min=No
                      name, int(interval[0]), int(interval[1]), rise, altitude, altitude_min)
 
 
+def _board_limit(name, rise, altitude):
+    # Zombie.cpp:L8091-8110 checks off-ground phases first, then excludes
+    # grounded rectangles wholly beyond WIDE_BOARD_WIDTH (01:L33-37).
+    return inf if rise or altitude or name in ("pole", "dolphin", "digger") else 800
+
+
+def _roof_steps(lo, hi):
+    while lo <= hi:
+        end = hi if lo > 400 else min(hi, lo + (400 - lo) % 4)
+        yield lo, end
+        lo = end + 1
+
+
+def cob_margin(scene, row, col, name, interval, rise=0):
+    """Signed horizontal slack for full same-row coverage, including board clipping.
+
+    A negative value is the worst overrun. No horizontal margin exists when
+    the target is entirely clipped vertically on any part of the interval.
+    """
+    lo, hi = map(int, interval)
+    cx = blast_center(col)[0]
+    ox, _, width, _ = BOX.get(name, DEFAULT)
+    limit = _board_limit(name, rise, 0)
+    steps = _roof_steps(lo, hi) if scene in ROOF else [(lo, hi)]
+    margin = inf
+    for left, right in steps:
+        gap = _span(scene, row, row, name, rise, col, left, False, 0)
+        if gap < 0:
+            return None
+        margin = min(margin, left + ox + width - (cx - gap),
+                     min(limit, cx + gap) - (right + ox))
+    return margin
+
+
 @lru_cache(maxsize=4096)
 def _coverage(scene, aim, col, plant, row, name, lo, hi, rise, altitude, altitude_min):
     cx, _ = blast_center(col, plant)
     ox, _, width, _ = BOX.get(name, DEFAULT)
 
-    # Zombie.cpp:L8091-8110 checks off-ground phases first, then excludes
-    # grounded rectangles wholly beyond WIDE_BOARD_WIDTH (01:L33-37).
-    airborne = rise or altitude or name in ("pole", "dolphin", "digger")
-    limit = hi + ox if airborne else 800
+    limit = _board_limit(name, rise, altitude)
 
     def classify(left, right):
         args = scene, aim, row, name, rise, col, left, plant
@@ -193,18 +227,15 @@ def _coverage(scene, aim, col, plant, row, name, lo, hi, rise, altitude, altitud
         return "miss"
     if (left, right) != (lo, hi):
         states.add("miss")
-    lo, hi = left, right
-    while lo <= hi:
-        end = hi if lo > 400 else min(hi, lo + (400 - lo) % 4)
-        states.add(classify(lo, end))
-        lo = end + 1
+    for start, end in _roof_steps(left, right):
+        states.add(classify(start, end))
     return states.pop() if len(states) == 1 else "partial"
 
 
 # Zombie.cpp:L585,2793-2795,2884-2895,2947-2968, Zombie.h:L28.
 # 01:L347,541: 300..311 slide + 42..84 point (winter slows animation).
-RISE_CS = 150
-SUMMON = 300 + 42
+RISE_CS = mechanic("backup_rise")
+SUMMON = mechanic("dancer_summon")
 BACKUP_OFFSET = 100  # Zombie.cpp:L2827-2830
 
 
@@ -216,12 +247,14 @@ def backup_rise(t, winter, ice=()):
     # L4234-4237,8349-8372). Already rising followers are immune (L7999).
     for hit in ice:
         if hit < earliest:
-            earliest += 299 if winter else 399
+            earliest += _FREEZE[bool(winter)][0] - 1
         if hit < latest:
-            latest += 599
+            latest += _FREEZE[0][1] - 1
     if t < earliest:
         return None
-    return max(0, 200 - 200 * max(0, t - latest) // RISE_CS)
+    # Floor division of a fractional cs still yields a float. The clipped
+    # hitbox and isqrt in _span require whole pixels.
+    return max(0, 200 - int(200 * max(0, t - latest) // RISE_CS))
 
 
 def winter_rows(board):
@@ -231,19 +264,21 @@ def winter_rows(board):
 
 
 # Zombie.cpp:L91,162-165,312,350,391, docs/knowledge/02 《3.1 出生点横坐标》.
-SPECIAL = {"pole": (870, 879), "zomboni": (800, 809),
-           "giga": (845, 854), "garg": (845, 854)}
-FLAG_SHIFT = 40
+SPECIAL = {name: tuple(get_entity(name)["spawn"]["x"])
+           for name in ("pole", "zomboni", "giga", "garg")}
+_SPAWN = get_entity("zombie")["spawn"]["x"]
+FLAG_SHIFT = mechanic("flag_offset")
 
 
 def spawn(name, wave):
     shift = FLAG_SHIFT if wave in (10, 20) else 0
-    return SPECIAL.get(name, (780 + shift, 819 + shift))
+    return SPECIAL.get(name, (_SPAWN[0] + shift, _SPAWN[1] + shift))
 
 
 # Zombie.cpp:L285,1104-1111,2681-2688,7986-8042, 01:L283,310,334,389.
 # Tunneling (State 32) is unaffected by winter or freeze.
-DIGGER_SLOW, DIGGER_FAST, DIGGER_TURN = .66, .68, 10
+DIGGER_SLOW, DIGGER_FAST = initial_speed_range("digger")
+DIGGER_TURN = 10
 
 
 def digger_tunnel_boundary(scene, aim_row, target_row, col, t, wave=1, plant=False):
@@ -270,15 +305,18 @@ def digger_tunnel_boundary(scene, aim_row, target_row, col, t, wave=1, plant=Fal
                 left_margin_px=None if limit is None else limit-cx)
 
 
+_VEHICLE_MIN, _VEHICLE_MAX = initial_speed_range("zomboni")
+
+
 def _zomboni(x, t):
     # Zombie.cpp:L3909-3918, 01:L298-302. Solve x' = .9995*x + .1
     # as a geometric progression until x <= 400, then coast.
-    flat = (x - 700) * 4
+    flat = (x - 700) / _VEHICLE_MAX
     if t <= flat:
-        return x - .25 * t
+        return x - _VEHICLE_MAX * t
     t -= flat
     curve = min(t, ceil(log(.4) / log(.9995)))
-    return 200 + 500 * .9995 ** curve - .1 * (t - curve)
+    return 200 + 500 * .9995 ** curve - _VEHICLE_MIN * (t - curve)
 
 
 def zomboni_crush_time(contact_x, wave=1):
@@ -358,7 +396,10 @@ def zomboni_wave_upper_bound(board, wave=1):
 
 # Plant.cpp:L4249-4255, Zombie.cpp:L4508-4524,7461-7478,8349-8372,
 # docs/knowledge/01 《速度模型与减速免疫》. Counters run concurrently.
-CHILL_CS = 2000 - 1
+CHILL_CS = mechanic("ice_chill_total") - 1
+_FREEZE = (mechanic("ice_freeze_first"), mechanic("ice_freeze_second"))
+_THROW_CS = mechanic("imp_throw")[0]
+THROW_X = 400  # Zombie.cpp:L2211, mechanics.json imp_throw
 
 
 def _motion_windows(winter, ice, slow, sustained, *, cold=0):
@@ -374,7 +415,7 @@ def _motion_windows(winter, ice, slow, sustained, *, cold=0):
                 if cold < hit:
                     yield max(thaw, cold), hit, 1
         second = hit < cold or (winter and not slow)
-        duration = (400 if slow else 300) if second else (600 if slow else 400)
+        duration = _FREEZE[second][slow]
         thaw, cold = hit + duration - 1, hit + CHILL_CS
 
 
@@ -384,7 +425,7 @@ def throw_time(trigger, winter, ice):
     Zombie.cpp:L2141,2208-2214,6553-6575, 01:L495. Accumulate 105 cs
     of animation at normal speed, half speed when chilled, zero frozen.
     """
-    remaining = 105
+    remaining = _THROW_CS
     for start, end, rate in _motion_windows(winter, ice, False, winter):
         start = max(start, trigger)
         if end <= start:
@@ -416,8 +457,8 @@ def walk_time(t, winter, ice, slow, *, sustained=False):
 # PVZ wiki 《僵尸速度》.
 # Left edge uses M1's pessimistic speed parameter. Right edge uses
 # slowest cycle mean v*.47*(N+1)/N. No animation-phase guarantee.
-SPEED = {"pole": (.66, .68, 36), "football": (.66, .68, 29),
-         "garg": (.23, .37, 48), "giga": (.23, .37, 48)}
+SPEED = {name: walking_speed(name) for name in ("pole", "football", "garg", "giga")}
+_DOLPHIN = walking_speed("dolphin")
 
 
 def position(name, wave, t, winter=False, ice=()):
@@ -443,13 +484,14 @@ def _position(name, lo, hi, t, winter, ice):
             if t < entry:
                 return x - t * v
             return 720 if t < entry + pause else 650 - (t - entry - pause) * ride
-        slow = .89 * .47 * 39 / 38
+        vmin, vmax, n = _DOLPHIN
+        slow = vmin * .47 * (n + 1) / n
         if not winter and not ice:
-            return swim(lo, .91, 282, .91), swim(hi, slow, 282, .89)
+            return swim(lo, vmax, 282, vmax), swim(hi, slow, 282, vmin)
         # Allow a full pool freeze per Ice-shroom on the delayed edge
         # (Zombie.cpp:L8361-8364). Fast edge allows immune jump timing.
-        return (swim(lo, .91, 282, .91),
-                swim(hi, slow / 2, 563 + 299 * len(ice), .89 * .4))
+        return (swim(lo, vmax, 282, vmax),
+                swim(hi, slow / 2, 563 + (_FREEZE[1][0] - 1) * len(ice), vmin * .4))
     fast = walk_time(t, winter, ice, False)
     slow = walk_time(t, winter, ice, True)
     if name in ("dancing", "backup"):
@@ -506,8 +548,8 @@ def imp_position(parent, elapsed, roof=False):
 
 # 01:L288,318,325,386. Zombie.cpp:L140-141,6344,7015-7027,
 # Zombie.h:L31-32. Four damage per four normal (eight chilled) cs.
-IMP_SPEED = .37
-IMP_OX, IMP_WIDTH = 50, 20
+IMP_SPEED = walking_speed("imp")[1]
+IMP_OX, IMP_WIDTH = get_entity("imp")["hitbox"]["attack"][::2]
 EAT_DAMAGE = EAT_TICKS = 4
 
 
@@ -588,9 +630,9 @@ def imp_eat_windows(board, row, parent, throw_cs, *, winter=False, ice=()):
     paths = []
     # 01:L328, Zombie.cpp:L2211. A wide late-wave envelope can include
     # giants already too far left to throw. Use the limiting origin at 400.
-    if max(parent) <= 400:
+    if max(parent) <= THROW_X:
         return ()
-    origins = tuple(max(x, 400) for x in parent)
+    origins = tuple(max(x, THROW_X) for x in parent)
     for x, v, duration in dict.fromkeys(_imp_arcs(origins, board.scene in ROOF)):
         land = throw_cs + duration
         pos, _ = _imp_flight(x, v, duration)

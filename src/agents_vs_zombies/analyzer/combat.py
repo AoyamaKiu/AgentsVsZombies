@@ -12,6 +12,7 @@ No extra damage window for throwing an imp, head loss or dying animation.
 
 from dataclasses import dataclass
 
+from agents_vs_zombies.data import get_entity, initial_speed_range, mechanic, zombie_hp
 from agents_vs_zombies.parser.lineup import Lineup
 from .geometry import FUME, GLOOM, MELON, WINTER, front, grid_x
 
@@ -29,16 +30,25 @@ class Enemy:
 # HP 01:243,247,258-259. Boxes 01:387,394,399 and Zombie.cpp:L167,L270-274,
 # L345-353,L381,L388-395 https://github.com/ruslan831/PlantsVsZombies-decompilation/blob/master/Lawn/Zombie.cpp
 # Speed 01:269,281,287,293,298-302,308, PVZ wiki 《僵尸速度》
-ZOMBONI = Enemy(1350, 800, .25, (0, 153), (10, 133))
-FOOTBALL = Enemy(1400 + 270, 780, .68, (50, 57), (50, 20))
-GIGA = Enemy(6000, 845, .37, (-17, 125), (-30, 89))
-GARG_HP = 3000
+def _enemy(slug):
+    row = get_entity(slug)
+    box = row["hitbox"]
+    speed = initial_speed_range(slug)[1]
+    return Enemy(zombie_hp(slug), row["spawn"]["x"][0], speed,
+                 tuple(box["defense"][::2]), tuple(box["attack"][::2]))
+
+
+ZOMBONI = _enemy("zomboni")
+FOOTBALL = _enemy("football")
+GIGA = _enemy("giga")
+GARG_HP = zombie_hp("garg")
+ASH_DAMAGE = mechanic("ash_damage")
+_ICE_BUDGET = mechanic("ice_freeze_first")[0]
 
 # docs/knowledge/01-entities-and-numbers.md:L490,L494,L501
 # Zombie_gargantuar.reanim.compiled (anim_smash, 71/33 @ 16/8 fps),
 # Zombie.cpp:L2034,L2247. Count the full cycle until walking resumes.
-SMASH_CS = 207
-CHILLED_SMASH_CS = 413
+SMASH_CS, CHILLED_SMASH_CS = mechanic("giant_smash")
 
 # 01:190-196,208,212,214,421-422,448; 04:210,215,220.
 # https://github.com/ruslan831/PlantsVsZombies-decompilation/blob/master/Lawn/Projectile.cpp#L448-L492
@@ -60,9 +70,12 @@ class Weapon:
         return self.damage * sum(max(0, (ticks - delay) // self.period) for delay in self.delays)
 
 
-SPRAY = Weapon(20, 150, (49,))
-BURST = Weapon(20, 200, (74, 102, 130, 158))
-SPLASH = Weapon(26, 300, (35,))
+_fume = get_entity("fume_shroom")
+_gloom = get_entity("gloom_shroom")
+_melon = get_entity("winter_melon")
+SPRAY = Weapon(_fume["dmg"], _fume["interval"], (_fume["lead"],))
+BURST = Weapon(_gloom["dmg"], _gloom["interval"], (_gloom["lead"], 102, 130, 158))
+SPLASH = Weapon(26, _melon["interval"], (_melon["lead"],))
 
 
 def _weapons(lineup, row):
@@ -103,7 +116,7 @@ def _walk(enemy, weapons, chilled, contact):
     elapsed = 0
     while int(x) > stop:
         if enemy == ZOMBONI and x > 400:
-            speed = .25 - max(0, 700 - x) * .0005
+            speed = ZOMBONI.speed - max(0, 700 - x) * .0005
         after = x - speed
         if int(after) <= stop:
             break
@@ -166,15 +179,15 @@ def _giants(weapons, chilled, contact):
     # 04:289, PVZ wiki 《无炮研究》 (IO).
     matrix = []
     for ash in range(4):
-        hp = GIGA.hp - 1800 * ash
+        hp = GIGA.hp - ASH_DAMAGE * ash
         required = needed_time(hp)
         for ice in range(4):
-            freeze = ice * 400
+            freeze = ice * _ICE_BUDGET
             damage = damage_at(freeze)
             extra = None if required is None else max(0, required - freeze)
             matrix.append(dict(ash_count=ash, ice_count=ice,
                                remaining_hp_at_front=max(0, hp - damage),
-                               gargantuar_remaining_hp=max(0, GARG_HP - 1800 * ash - damage),
+                               gargantuar_remaining_hp=max(0, GARG_HP - ASH_DAMAGE * ash - damage),
                                stall_cs_needed=extra,
                                fodder_needed=None if extra is None else (extra + stall - 1) // stall))
     minimum = min((m["ash_count"] for m in matrix

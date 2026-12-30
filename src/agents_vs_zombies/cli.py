@@ -401,6 +401,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    from agents_vs_zombies.agent.commands import register
+
     parser = argparse.ArgumentParser(
         prog="agents-vs-zombies",
         description="AgentsVsZombies CLI: offline verification, analysis, script check, and build tools.",
@@ -412,6 +414,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     subparsers = parser.add_subparsers(dest="command")
+    register(subparsers)
 
     init = subparsers.add_parser("init-workspace", help="Create a local strategy workspace.")
     init.add_argument("name")
