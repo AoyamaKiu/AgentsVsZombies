@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <vector>
@@ -207,18 +208,19 @@ struct Threat {
 
     double chill = .5, aim_speed = speed; // signed px/cs towards the left for aim
     int aim_pause = 0, aim_limit = 0; // zero limit means uncapped
+    int aim_slow = slow;
 
     // Chill expires in wall time. Immobilization suspends the phase counter
     // (Zombie.cpp:4234-4237), so a timed pause starts after the stop.
-    double MovingTime(int dt, int pause, int limit) const {
+    double MovingTime(int dt, int pause, int limit, int slow_cs) const {
         const int start = freeze + pause;
         int moving = std::max(0, dt - start);
         if (limit > 0) moving = std::min(moving, limit);
-        return moving - (1 - chill) * std::clamp(slow - start, 0, moving);
+        return moving - (1 - chill) * std::clamp(slow_cs - start, 0, moving);
     }
-    double Predict(int dt) const { return x - speed * MovingTime(dt, 0, 0); }
+    double Predict(int dt) const { return x - speed * MovingTime(dt, 0, 0, slow); }
     double PredictAim(int dt) const {
-        return x - aim_speed * MovingTime(dt, aim_pause, aim_limit);
+        return x - aim_speed * MovingTime(dt, aim_pause, aim_limit, aim_slow);
     }
     double Ttc() const {
         if (x <= defense_x) return 0;
@@ -230,6 +232,25 @@ struct Threat {
 };
 
 namespace detail {
+// IsMovingAtChilledSpeed: a troupe shares chill while its leader survives.
+// https://github.com/ruslan831/PlantsVsZombies-decompilation/blob/325b2229a7225d73870bb69322eefcda3a45bf8d/Lawn/Zombie.cpp#L6507-L6545
+// https://github.com/ruslan831/PlantsVsZombies-decompilation/blob/325b2229a7225d73870bb69322eefcda3a45bf8d/Lawn/Zombie.h#L142-L143
+inline int TroupeSlow(AZombie& z) {
+    auto* leader = z.Type() == ADANCING_ZOMBIE ? &z
+        : AZombie::FromId(z.MRef<std::uint32_t>(0xF0));
+    if (!leader || !leader->IsExist() || leader->Type() != ADANCING_ZOMBIE)
+        return z.SlowCountdown();
+
+    int slow = std::max(z.SlowCountdown(), leader->SlowCountdown());
+    for (int i = 0; i < 4; ++i) {
+        const auto id = leader->MRef<std::uint32_t>(0xF4 + i * sizeof(std::uint32_t));
+        auto* follower = AZombie::FromId(id);
+        if (follower && follower->IsExist() && follower->Type() == ABACKUP_DANCER)
+            slow = std::max(slow, follower->SlowCountdown());
+    }
+    return slow;
+}
+
 inline Threat Snapshot(AZombie& z, int row, double defense, bool water) {
     const int type = z.Type(), state = z.State();
     const auto motion = MotionFor(type, state, water);
@@ -239,6 +260,10 @@ inline Threat Snapshot(AZombie& z, int row, double defense, bool water) {
         : std::max({0, z.FreezeCountdown(), z.FixationCountdown()});
     Threat t{&z, type, row, z.Hp(), stop, immune ? 0 : z.SlowCountdown(), z.Abscissa(),
              std::max(v, motion.max_v) * motion.scale, defense, motion.chill, v * motion.scale};
+
+    // Keep warnings on individual chill in case the leader dies before impact.
+    if (type == ADANCING_ZOMBIE || type == ABACKUP_DANCER)
+        t.aim_slow = TroupeSlow(z);
 
     // ZombieNotWalking:3837-3906. Only aim accounts for actions and direction.
     if (z.IsEat() || state == 16 || state == 30 || state == 52

@@ -147,6 +147,8 @@
 
 舞王与伴舞在 `44..49` 态每周期共 `23` 格，仅前 `12` 格前进。瞄准采用行走均速的 `12/23`。周期均值无法还原当前舞步相位。部分动作由动画结束触发切换，阶段倒计时也只能近似表示停顿时长。参见 [Zombie.cpp 的舞步判定](https://github.com/ruslan831/PlantsVsZombies-decompilation/blob/325b2229a7225d73870bb69322eefcda3a45bf8d/Lawn/Zombie.cpp#L6071-L6109)。
 
+舞王与伴舞瞄准时同步减速。取存活舞王及其最多 4 名存活伴舞的减速剩余时间最大值作为 `aim_slow`，减速期间按半速预测。伴舞失去舞王后仅计自身减速。`Predict` 与 `Ttc` 始终按自身的 `slow` 预警。参见 [Zombie.cpp 的舞群减速判定](https://github.com/ruslan831/PlantsVsZombies-decompilation/blob/325b2229a7225d73870bb69322eefcda3a45bf8d/Lawn/Zombie.cpp#L6507-L6545)。
+
 ### 智能收尾协程（smart_cleanup.hpp）
 
 `SmartCleanup` 提供两个静态入口：
@@ -244,7 +246,7 @@
 
 - 每次轮询先清除 `impact <= now` 的已落地炮弹。
 - 对尚未落地的炮弹调用 `Deduct`。按 `PredictAim(impact - now)` 重算目标位置。受击框与半径 `115` px 的爆炸圆相交时预扣 `1800` 点伤害。
-- `Covers` 会按场地行距（`scene < 2` 取 `100` px，其余取 `85` px）及屋顶坡度修正落点与受击框纵坐标，并忽略 `left > 800` 的屏外目标。
+- `Covers` 按场地行距（`scene < 2` 取 `100` px，其余取 `85` px）及屋顶坡度修正落点与受击框纵坐标。发炮后即时预扣与在途预扣均以落地时受击框左缘 `pred_left <= 800` 为准。
 
 通过预扣血，单只血量不超过 `1800` 的目标不会被连续砸炮；血量高于 `1800` 的残血巨人则会在同帧或后续帧自动追加第二发补炮。
 
@@ -253,6 +255,7 @@
 单次 `Poll` 对剩余存活威胁计算 `deadline(t) = t.Deadline(CommandDelay(AimRow(Half(t.row))), margin_cs)` 并按升序稳定排序，随后循环选点：
 
 - 取首个未达单半场上限且符合冷却、留炮条件的可达 `anchor`。
+- `BestShot` 对主目标与参与评分的目标均采用 `30` px 右缘滞回。受击框左缘已入场（`now_left <= 800`）且未反行（`aim_speed >= 0`）时，允许 `pred_left <= 800`。其余情况须满足 `pred_left <= 770`，避免舞步停顿引发重复发炮。
 - `BestShot` 以 `PredictAim(flight)` 推算目标受击框。左右边界各加 `7` px 得到点击坐标系的 `left` 和 `right`。在 `[max(0, left - 115), min(799, right + 115)]` 内逐像素搜索，落点须覆盖 `anchor`。
 - 评分函数为覆盖目标的 `min(t.hp, 1800) * (HighRisk(t.type) ? 2 : 1)` 之和；平分时取最接近 `anchor` 中心像素的坐标。
 - 单半场单帧允许拆发最多 `2` 炮（`used[h] < 2`）；一旦该半场本帧发炮，更新 `next_[side] = now + debounce_cs`，防止后续轮询过密连发。
@@ -363,7 +366,7 @@ void AScript() {
 
 `cpp/ext/tests/` 提供 2 套无需游戏本体的 32 位（`i686`）验证入口：
 
-1. **行为级离线单元测试**使用 `cpp/ext/tests/offline.cpp` 与 `cpp/ext/tests/avz.h`，断言 `sizeof(void*) == 4`。共 14 组用例，覆盖速度换算、动作停顿与反行、舞群落点和临界救急等行为。通过时打印 `PASS: 14 offline groups (i686)`。
+1. **行为级离线单元测试**使用 `cpp/ext/tests/offline.cpp` 与 `cpp/ext/tests/avz.h`，断言 `sizeof(void*) == 4`。共 16 组用例，覆盖速度换算、动作停顿与反行、舞群减速同步、右缘滞回和临界救急等行为。通过时打印 `PASS: 16 offline groups (i686)`。
 
    ```powershell
    i686-w64-mingw32-clang++.exe -m32 -std=c++20 -O2 -Wall -Wextra -static `

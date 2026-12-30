@@ -43,7 +43,12 @@ struct Shot {
     static constexpr int radius = 115;
     static constexpr int damage = 1800;
 
-    bool Covers(Field field, const Threat& t, int now) const {
+    // https://github.com/ruslan831/PlantsVsZombies-decompilation/blob/325b2229a7225d73870bb69322eefcda3a45bf8d/Lawn/Zombie.cpp#L8107-L8110
+    static constexpr int kRightEdge = 800;
+    // Allow for 220 cs of stationary dance frames (~25.5 px of aim drift).
+    static constexpr int kLaunchRightMargin = 30;
+
+    bool Covers(Field field, const Threat& t, int now, int max_left = kRightEdge) const {
         if (std::abs(t.row - row) > 1) return false;
         const int x = int(t.PredictAim(impact - now));
         const int cx = aim_x - 7;
@@ -56,10 +61,16 @@ struct Shot {
             top += std::max(0, 400 - x) / 4;
         }
         const int left = x + t.zombie->BulletAbscissa();
-        if (left > 800) return false;
+        if (left > max_left) return false;
         const int dx = std::max({0, left - cx, cx - left - t.zombie->HurtWidth()});
         const int dy = std::max({0, top - cy, cy - top - t.zombie->HurtHeight()});
         return dx * dx + dy * dy <= radius * radius;
+    }
+
+    bool CoversForLaunch(Field field, const Threat& t, int now) const {
+        const int now_left = int(t.x) + t.zombie->BulletAbscissa();
+        const bool inside = now_left <= kRightEdge && t.aim_speed >= 0;
+        return Covers(field, t, now, inside ? kRightEdge : kRightEdge - kLaunchRightMargin);
     }
 
     void Deduct(Field field, std::vector<Threat>& threats, int now) const {
@@ -82,10 +93,10 @@ inline std::optional<Shot> BestShot(Field field, const Threat& anchor,
     const int center = (left + right) / 2;
     for (int x = std::max(0, left - Shot::radius); x <= std::min(799, right + Shot::radius); ++x) {
         Shot shot{row, x, now + delay};
-        if (!shot.Covers(field, anchor, now)) continue;
+        if (!shot.CoversForLaunch(field, anchor, now)) continue;
         int value = 0;
         for (const auto& t : threats)
-            if (t.hp > 0 && shot.Covers(field, t, now))
+            if (t.hp > 0 && shot.CoversForLaunch(field, t, now))
                 value += std::min(t.hp, Shot::damage) * (HighRisk(t.type) ? 2 : 1);
         if (!best || value > score
             || (value == score && std::abs(x - center) < std::abs(best->aim_x - center))) {

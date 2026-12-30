@@ -222,6 +222,117 @@ void Dancers() {
     }
 }
 
+void TroupeChill() {
+    Reset();
+    aAliveZombieFilter={{ADANCING_ZOMBIE,2,600,270,44,0,1000},
+                        {ABACKUP_DANCER,1,600,270,44},
+                        {ABACKUP_DANCER,3,600,270,44}};
+    auto& leader=aAliveZombieFilter[0];
+    auto& first=aAliveZombieFilter[1];
+    auto& last=aAliveZombieFilter[2];
+    leader.id=first.related_id=last.related_id=1;
+    leader.follower_ids={2,0,0,3};
+    first.id=2;
+    last.id=3;
+    const double walk=.45*.47*21/20, cycle=walk*12/23;
+    auto check=[&] {
+        const auto list=QueryThreats().threats;
+        assert(list.size()==3);
+        for (const auto& t : list) {
+            assert(t.aim_slow==1000 && Near(t.PredictAim(373),600-373*cycle*.5));
+            assert(t.slow==t.zombie->SlowCountdown());
+        }
+        assert(list[1].slow==0 && Near(list[1].Predict(373),600-373*walk));
+        assert(Near(list[1].Ttc(),600/walk));
+    };
+    check();
+    leader.slow=0;
+    last.slow=1000;
+    check();
+    leader.slow=200;
+    check();
+
+    last.exists=false;
+    assert(QueryThreats().threats[1].aim_slow==200);
+    last.exists=true;
+    last.type=AZOMBIE;
+    assert(QueryThreats().threats[1].aim_slow==200);
+    leader.exists=false;
+    assert(QueryThreats().threats[1].aim_slow==0);
+    leader.exists=true;
+    leader.type=AZOMBIE;
+    assert(QueryThreats().threats[1].aim_slow==0);
+    leader.type=ADANCING_ZOMBIE;
+    leader.id+=0x10000; // Same slot, new generation.
+    assert(QueryThreats().threats[1].aim_slow==0);
+    first.related_id=0;
+    first.slow=100;
+    assert(QueryThreats().threats[1].aim_slow==100);
+}
+
+void CleanupRightEdge() {
+    Reset();
+    board.wave=20;
+    aCobManager.times={0,0,0,0};
+    aAliveZombieFilter={{ABACKUP_DANCER,2,786,270,44,0,1000}};
+    auto left=[](int dt) {
+        const auto t=QueryThreats().threats.front();
+        return int(t.PredictAim(dt))+t.zombie->BulletAbscissa();
+    };
+    // At the old cutoff a fresh shot qualified while a 60 cs old shot missed.
+    assert(left(373)==800 && left(313)>800);
+    SmartCleanup::Config cfg;
+    cfg.poll_interval_cs=44;
+    SmartCleanup::Launch(cfg);
+    assert(aCobManager.shots.empty());
+    for (int x : {781,769}) {
+        aAliveZombieFilter.front().x=float(x);
+        Poll();
+        assert(aCobManager.shots.empty());
+    }
+    // Chilled target enters the board before its prediction reaches 770.
+    aAliveZombieFilter.front().x=764;
+    assert(left(0)==800 && left(373)>770);
+    Poll();
+    assert(aCobManager.shots.size()==1);
+
+    Reset();
+    board.wave=20;
+    aCobManager.times={0,0,0,0};
+    aAliveZombieFilter={{ADANCING_ZOMBIE,2,779,270,44}};
+    assert(left(373)==771);
+    SmartCleanup::Launch(cfg);
+    assert(aCobManager.shots.empty());
+    aAliveZombieFilter.front().x-=1;
+    assert(left(373)==770);
+    Poll();
+    assert(aCobManager.shots.size()==1);
+    const int launch=board.clock;
+    for (int elapsed=44; elapsed<=220; elapsed+=44) {
+        Poll();
+        assert(left(373-elapsed)>770 && left(373-elapsed)<=800);
+        assert(board.clock==launch+elapsed && aCobManager.shots.size()==1);
+    }
+
+    Reset();
+    aAliveZombieFilter={{AZOMBIE,2,759,270,0,0,0,0,true},
+                        {ADIGGER_ZOMBIE,2,754,270,37,0,1000}};
+    auto list=QueryThreats().threats;
+    const auto field=CurrentField();
+    auto shot=detail::BestShot(field,list[0],list,0);
+    assert(shot && shot->Covers(field,list[1],0));
+    assert(list[1].aim_speed<0 && !detail::BestShot(field,list[1],list,0));
+    shot->Deduct(field,list,0);
+    assert(list[0].hp==0 && list[1].hp==0);
+
+    // A marginal secondary target must not pull the shot away from the anchor.
+    aAliveZombieFilter={{AZOMBIE,2,564,270,0,0,0,0,true},
+                        {ABACKUP_DANCER,2,781,270,44,0,1000}};
+    list=QueryThreats().threats;
+    shot=detail::BestShot(field,list[0],list,0);
+    assert(shot && shot->aim_x==600+21+7);
+}
+
 void CleanupGuards() {
     // Give each guard a reachable target and a ready cob, even when cancellation is expected.
     auto launch = [](bool cancel, int target=0) {
@@ -678,6 +789,8 @@ int main() {
     Movement();
     AimActions();
     Dancers();
+    TroupeChill();
+    CleanupRightEdge();
     CleanupGuards();
     CleanupTiming();
     CleanupAim();
@@ -688,5 +801,5 @@ int main() {
     Repair();
     Replace();
     Reset();
-    std::puts("PASS: 14 offline groups (i686)");
+    std::puts("PASS: 16 offline groups (i686)");
 }

@@ -59,6 +59,17 @@ struct AZombie {
     float speed=0;
     bool eating=false;
     int countdown=0, fixation=0;
+    std::uint32_t id=0, related_id=0;
+    std::array<std::uint32_t,4> follower_ids{};
+    bool exists=true;
+    static AZombie* FromId(std::uint32_t id);
+    bool IsExist() { return exists; }
+    template<class T>
+    T& MRef(std::uintptr_t offset) {
+        if (offset==0xF0) return related_id;
+        assert(offset>=0xF4 && offset<=0x100 && offset%4==0);
+        return follower_ids.at((offset-0xF4)/4);
+    }
     bool& IsEat() noexcept { return eating; }
     int& StateCountdown() noexcept { return countdown; }
     int& FixationCountdown() noexcept { return fixation; }
@@ -76,6 +87,12 @@ struct AZombie {
     int HurtHeight() { return 115; }
 };
 inline std::vector<AZombie> aAliveZombieFilter;
+inline AZombie* AZombie::FromId(std::uint32_t id) {
+    if (id==0) return nullptr;
+    for (auto& z : aAliveZombieFilter)
+        if (z.id==id) return &z;
+    return nullptr;
+}
 
 struct APlant {
     int type, row, col;
