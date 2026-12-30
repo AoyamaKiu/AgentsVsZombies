@@ -775,3 +775,137 @@ class WorkspaceTests(unittest.TestCase):
                  loss_reason="brains_eaten", loss_detail={"wave": 5, "clock": 900}),
         ], LINEUP)
         self.assertIn("战败：僵尸进屋（w5 / 900 cs）", format_battle_report_zh(brains_report))
+
+
+class ShortWaveAndTrajectoryTests(unittest.TestCase):
+    def test_short_wave_overview_triggered_and_non_triggered(self):
+        def refresh(wave, clock, length, mode="hp_threshold", **extra):
+            return dict(
+                event("wave_refresh", clock, previous_wave=wave, actual_len_cs=length,
+                      trigger_mode=mode, zombies=[], **extra),
+                wave=wave + 1,
+            )
+
+        # Round 1: ordinary wave w7=753 cs (< 0.75 * median) and pre-flag w19=1346 cs.
+        # Round 2: normal ordinary waves and normal pre-flag waves -> no overview line.
+        # Round 3: sparse round (< 3 ordinary waves) with normal lengths -> no overview line.
+        # Round 4: explicit nominal_len_cs override triggers below_nominal.
+        events = [
+            refresh(1, 1400, 1400),
+            refresh(2, 2750, 1350),
+            refresh(3, 4250, 1500),
+            refresh(4, 5650, 1400),
+            refresh(7, 6403, 753),
+            refresh(9, 9203, 2800),
+            refresh(19, 10549, 1346),
+            dict(refresh(1, 1400, 1400), round_index=2),
+            dict(refresh(2, 2800, 1400), round_index=2),
+            dict(refresh(3, 4300, 1500), round_index=2),
+            dict(refresh(9, 6800, 2500), round_index=2),
+            dict(refresh(19, 9000, 2200), round_index=2),
+            dict(refresh(1, 1200, 1200), round_index=3),
+            dict(refresh(2, 2500, 1300), round_index=3),
+            dict(refresh(4, 3000, 900, mode="script_forced", nominal_len_cs=1600), round_index=4),
+        ]
+        report = analyze_events(events)
+        battle = format_battle_report_zh(report)
+        self.assertIn("异常偏短波长速览：w7: 753 cs、w19: 1346 cs", battle)
+        self.assertIn("异常偏短波长速览：w4: 900 cs", battle)
+        self.assertEqual([item["wave"] for item in report.rounds[0]["short_waves"]], [7, 19])
+        self.assertEqual([item["reason"] for item in report.rounds[0]["short_waves"]],
+                         ["below_median", "preflag_min"])
+        self.assertEqual(report.rounds[1]["short_waves"], [])
+        self.assertEqual(report.rounds[2]["short_waves"], [])
+        self.assertEqual([item["reason"] for item in report.rounds[3]["short_waves"]],
+                         ["below_nominal"])
+        rounds_md = battle.split("\n## 第 ")[1:]
+        self.assertIn("异常偏短波长速览", rounds_md[0])
+        self.assertNotIn("异常偏短波长速览", rounds_md[1])
+        self.assertNotIn("异常偏短波长速览", rounds_md[2])
+        self.assertIn("异常偏短波长速览", rounds_md[3])
+
+    def test_short_wave_ordinary_script_forced_below_natural_min(self):
+        report = analyze_events([
+            dict(event("wave_refresh", 500, previous_wave=2, actual_len_cs=500,
+                       trigger_mode="script_forced", zombies=[]), wave=3),
+        ])
+        battle = format_battle_report_zh(report)
+        self.assertIn("异常偏短波长速览：w2: 500 cs", battle)
+        self.assertEqual(report.rounds[0]["short_waves"][0]["reason"], "below_ordinary_min")
+
+    def test_pre_incident_trajectory_and_hp_chunk_line_conservation(self):
+        # 4 earlier snapshots (clock 90, 100, 110, 120) + 1 future snapshot (clock 130).
+        # Incident at clock 120 must only use the last 3 frames <= 120: [100, 110, 120].
+        events = [
+            event("wave_refresh", 90, previous_wave=1, actual_len_cs=1400,
+                  zombies=[zombie(10, x=490, kind=32, row=2), zombie(11, x=410, kind=0, row=2)]),
+            impact(1, 101, 10,
+                   [zombie(10, x=475, kind=32, row=2), zombie(11, x=400, kind=0, row=2)],
+                   [zombie(10, x=470, kind=32, row=2), zombie(11, x=395, kind=0, row=2)]),
+            event("extra_probe", 110, label="接近",
+                  zombies=[zombie(10, x=458, kind=32, row=2), zombie(11, x=390, kind=0, row=2),
+                           zombie(12, x=350, kind=32, row=2, flags=64)]),
+            event("anomaly", 120, kind="plant_damaged", row=2, col=5, layer="core",
+                  plant_id=9, damage=120, attacker_type=32, attacker_wave=1, attacker_x=445.0,
+                  zombies=[zombie(10, x=446, kind=32, row=2), zombie(11, x=385, kind=0, row=2),
+                           zombie(13, x=600, kind=32, row=2)]),
+            # Future frame must NOT leak into clock 120 trajectory.
+            event("extra_probe", 130, label="事后",
+                  zombies=[zombie(10, x=420, kind=32, row=2)]),
+            # plant_lost without attacker_type falls back to leftmost non-mind-controlled in row 2.
+            event("anomaly", 125, kind="plant_lost", row=2, col=5, layer="core",
+                  cause="eating", confidence="low", zombies=[]),
+            # Short wave to confirm combined rendering still preserves hp_chunks.md line numbers.
+            dict(event("wave_refresh", 1400, previous_wave=2, actual_len_cs=1400, zombies=[]), wave=3),
+            dict(event("wave_refresh", 2800, previous_wave=3, actual_len_cs=1400, zombies=[]), wave=4),
+            dict(event("wave_refresh", 4250, previous_wave=4, actual_len_cs=1450, zombies=[]), wave=5),
+            dict(event("wave_refresh", 5003, previous_wave=5, actual_len_cs=753, zombies=[]), wave=6),
+            event("round_end", 126, result="loss", waves_completed=2, loss_reason="core_lost",
+                  loss_detail=dict(wave=2, clock=125, row=2, col=5, plant_type=42,
+                                   cause="hammer", attacker_type=32, attacker_wave=1,
+                                   attacker_x=445.0)),
+        ]
+        report = analyze_events(events)
+        battle = format_battle_report_zh(report)
+        hp = format_hp_chunks_report_zh(report)
+
+        # plant_damaged matches attacker_type=32, row=2, attacker_x=445 -> zombie #10 (not #12 mind-controlled, not #13 x=600).
+        self.assertIn(
+            "；轨迹 红眼巨人#10（102 cs: x=470, 110 cs: x=458, 120 cs: x=446）",
+            battle,
+        )
+        # plant_lost without attacker_type picks leftmost non-mind-controlled zombie in row 2 -> #11.
+        self.assertIn(
+            "；轨迹 普通僵尸#11（102 cs: x=395, 110 cs: x=390, 120 cs: x=385）",
+            battle,
+        )
+        # core_lost round line matches attacker_type=32 -> zombie #10, <= 3 frames, excludes future 130 cs.
+        self.assertIn(
+            "战败：核心损坏早停（w2 / 125 cs 2-5 忧郁菇 砸击），攻击者 红眼巨人（出生波 w1）；"
+            "轨迹 红眼巨人#10（102 cs: x=470, 110 cs: x=458, 120 cs: x=446）",
+            battle,
+        )
+        self.assertNotIn("130 cs: x=420", battle)
+        self.assertNotIn("90 cs: x=490", battle)
+        self.assertIn("异常偏短波长速览：w5: 753 cs", battle)
+        self.assertTrue(all(ord(ch) < 0x1F000 for ch in battle))
+
+        # Verify hp_chunks.md line-number conservation across the whole report.
+        self.assertTrue(hp.startswith(battle + "\n\n---\n"))
+        hp_lines = hp.splitlines()
+        matches = re.findall(r"^(.+?)（详见 hp_chunks\.md L(\d+)-L(\d+)）$", battle, re.M)
+        self.assertGreaterEqual(len(matches), 5)
+        for summary, first, last in matches:
+            start, end = int(first), int(last)
+            with self.subTest(summary=summary):
+                self.assertTrue(1 <= start <= end <= len(hp_lines))
+                self.assertTrue(hp_lines[start - 1].startswith("### "), hp_lines[start - 1])
+
+    def test_trajectory_no_false_attribution_on_empty_row(self):
+        report = analyze_events([
+            event("extra_probe", 10, label="他路", zombies=[zombie(1, x=400, kind=0, row=1)]),
+            event("anomaly", 12, kind="plant_lost", row=3, col=4, layer="core",
+                  cause="unknown", confidence="unknown", zombies=[]),
+        ])
+        battle = format_battle_report_zh(report)
+        self.assertNotIn("轨迹 ", battle)

@@ -294,6 +294,182 @@ class TestStaticChecks(unittest.TestCase):
         comments_only = "\n".join("// aAliveZombieFilter ACoLaunch co_await CountReadyCobs()" for _ in range(700))
         self.assertEqual(run_static_checks(comments_only), [])
 
+    def test_excessive_coroutines_dedup_and_branch_max(self):
+        # Same named coroutine launched via multiple forms counts once.
+        dedup_named = """
+        void AScript() {
+            ACoLaunch(EndingCleanup);
+            ACoLaunch(&EndingCleanup);
+            ACoLaunch(EndingCleanup, 9);
+            ACoLaunch([] { return EndingCleanup(9, true, 3); });
+            ACoLaunch([&] { return EndingCleanup(19, true, 3); });
+            ACoLaunch([](int w) -> ACoroutine { return EndingCleanup(w, false, 4); });
+            ACoLaunch(EndingCleanup);
+        }
+        """
+        self.assertEqual(run_static_checks(dedup_named), [])
+
+        # Distinct named coroutines > 5 still trigger P2.
+        distinct_named = "\n".join(
+            f"void g{i}() {{ ACoLaunch(Cleanup{i}); }}"
+            for i in range(6)
+        )
+        findings = run_static_checks(distinct_named)
+        self.assertEqual([(f.level, f.rule) for f in findings], [("P2", "excessive_coroutines")])
+
+        # Mutually exclusive if / else if / else anonymous lambdas take max, not sum.
+        exclusive_branches = """
+        void AScript(int mode) {
+            if (mode == 1) {
+                ACoLaunch([]() -> ACoroutine { co_return; });
+                ACoLaunch([]() -> ACoroutine { co_return; });
+                ACoLaunch([]() -> ACoroutine { co_return; });
+            } else if (mode == 2) {
+                ACoLaunch([]() -> ACoroutine { co_return; });
+                ACoLaunch([]() -> ACoroutine { co_return; });
+                ACoLaunch([]() -> ACoroutine { co_return; });
+                ACoLaunch([]() -> ACoroutine { co_return; });
+            } else {
+                ACoLaunch([]() -> ACoroutine { co_return; });
+                ACoLaunch([]() -> ACoroutine { co_return; });
+                ACoLaunch([]() -> ACoroutine { co_return; });
+            }
+        }
+        """
+        self.assertEqual(run_static_checks(exclusive_branches), [])
+
+        # Separate if/else chains still sum their branch maxima (> 5 triggers P2).
+        stacked_chains = """
+        void AScript(int a, int b) {
+            if (a == 1) {
+                ACoLaunch([]() -> ACoroutine { co_return; });
+                ACoLaunch([]() -> ACoroutine { co_return; });
+                ACoLaunch([]() -> ACoroutine { co_return; });
+            } else {
+                ACoLaunch([]() -> ACoroutine { co_return; });
+            }
+            if (b == 1) {
+                ACoLaunch([]() -> ACoroutine { co_return; });
+                ACoLaunch([]() -> ACoroutine { co_return; });
+                ACoLaunch([]() -> ACoroutine { co_return; });
+            } else {
+                ACoLaunch([]() -> ACoroutine { co_return; });
+            }
+        }
+        """
+        findings = run_static_checks(stacked_chains)
+        self.assertEqual([(f.level, f.rule) for f in findings], [("P2", "excessive_coroutines")])
+
+        # Unbraced nested if/else if/else also deduplicates mutually exclusive branches.
+        unbraced = """
+        void AScript(int x) {
+            if (x == 1) ACoLaunch([]() -> ACoroutine { co_return; });
+            else if (x == 2) ACoLaunch([]() -> ACoroutine { co_return; });
+            else if (x == 3) ACoLaunch([]() -> ACoroutine { co_return; });
+            else if (x == 4) ACoLaunch([]() -> ACoroutine { co_return; });
+            else if (x == 5) ACoLaunch([]() -> ACoroutine { co_return; });
+            else ACoLaunch([]() -> ACoroutine { co_return; });
+        }
+        """
+        self.assertEqual(run_static_checks(unbraced), [])
+
+    def test_co_await_coroutine_call_interception(self):
+        bad = """
+        ACoroutine Outer() {
+            co_await SomeCoroutine();
+            co_await ns::RepairCob(3, 5);
+        }
+        """
+        report = check_script_text(bad)
+        self.assertFalse(report.ok)
+        self.assertEqual([(f.level, f.rule) for f in report.findings], [
+            ("P0", "co_await_coroutine_call"),
+            ("P0", "co_await_coroutine_call"),
+        ])
+        self.assertEqual([f.line for f in report.findings], [3, 4])
+        for f in report.findings:
+            self.assertIn("ACoLaunch", f.message)
+
+        good = """
+        ACoroutine ValidAwaits(bool cond) {
+            co_await 100;
+            co_await [=] { return cond; };
+            co_await ADelay(50);
+            co_await ATime(2, 100);
+            co_await AUntil(500);
+            co_await ANowDelayTime(100);
+            co_await AWaitUntil(500);
+            co_await ARelativeTime(100);
+            co_await ATimeOffset(1, 0);
+            co_await std::suspend_always();
+            co_await std::suspend_never();
+            co_await std::suspend_always{};
+            co_await myPredicate;
+            co_await (ANowWave() == 9);
+            co_await GetDelay() + 50;
+            // co_await CommentedCoroutine();
+        }
+        """
+        self.assertEqual(run_static_checks(good), [])
+
+    def test_pre_flag_cleanup_loop_guard_advisory(self):
+        bad = """void AScript() {
+    AConnect(ATime(9, 877), []() -> ACoroutine {
+        while (ANowWave() == 9) {
+            co_await 100;
+        }
+    });
+    for (int w : {9, 19}) {
+        AConnect(ATime(w, 877), [w]() -> ACoroutine {
+            while (ANowWave() == w) {
+                co_await 100;
+            }
+        });
+    }
+    AConnect(ATime(19, 877), []() -> ACoroutine {
+        while (HasThreat()) {
+            co_await 601;
+        }
+    });
+}"""
+        report = check_script_text(bad)
+        self.assertTrue(report.ok)
+        self.assertEqual([f.line for f in report.findings], [3, 9, 15])
+        for finding in report.findings:
+            self.assertEqual((finding.level, finding.rule), ("P2", "flag_prewave_cleanup_guard"))
+            self.assertIn("HugeWaveCountdown() > 0", finding.message)
+            self.assertNotIn("RefreshCountdown()", finding.message)
+
+        good = """void AScript() {
+    AConnect(ATime(9, 877), []() -> ACoroutine {
+        while (ANowWave() == 9 && obj->HugeWaveCountdown() == 0) {
+            co_await 100;
+        }
+    });
+    for (int w : {9, 19}) {
+        AConnect(ATime(w, 877), [w]() -> ACoroutine {
+            while (ANowWave() == w) {
+                if (obj->HugeWaveCountdown() > 0) co_return;
+                co_await 100;
+            }
+        });
+    }
+    AConnect(ATime(9, 500), [] {
+        int i = 0;
+        while (i < 3) { ++i; }
+    });
+    AConnect(ATime(8, 877), []() -> ACoroutine {
+        while (ANowWave() == 8) {
+            co_await 100;
+        }
+    });
+    do {
+        if (obj->HugeWaveCountdown() > 0) break;
+        co_await 100;
+    } while (ANowWave() == 19);
+}"""
+        self.assertEqual(run_static_checks(good), [])
+
     def test_real_repo_scripts_have_zero_findings(self):
         for rel in ("scripts/pe10_classic_pure.cpp", "scripts/pe24_pure.cpp"):
             path = ROOT / rel

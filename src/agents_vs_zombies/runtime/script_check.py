@@ -68,7 +68,36 @@ _REFRESH_LIMIT_RE = re.compile(r"\bRefreshCountdown\s*\(\s*\)\s*<=?\s*200(?=\s*(
 _FLAG_LOOP_RE = re.compile(r":\s*\{\s*(?:9\s*,\s*19|19\s*,\s*9)\s*,?\s*\}\s*$")
 _WAVE_EXPR = r"\b(?:w|wave|(?:ANowWave|Wave)\s*\(\s*\))"
 _FLAG_TEST_RE = re.compile(_WAVE_EXPR + r"\s*==\s*(?:9|19)\b")
+_FLAG_REV_TEST_RE = re.compile(r"\b(?:9|19)\s*==\s*(?:w|wave|(?:ANowWave|Wave)\s*\(\s*\))")
 _FLAG_EXIT_RE = re.compile(_WAVE_EXPR + r"\s*!=\s*(?:9|19)\s*\|\|")
+_PRE_FLAG_WHILE_RE = re.compile(r"\bwhile\s*\(")
+_PRE_FLAG_WAVE_VAR_TEST_RE = re.compile(
+    r"\b(?:ANowWave|Wave)\s*\(\s*\)\s*==\s*(?:w|wave)\b|\b(?:w|wave)\s*==\s*(?:ANowWave|Wave)\s*\(\s*\)"
+)
+_HUGE_WAVE_COUNTDOWN_RE = re.compile(r"\bHugeWaveCountdown\s*\(")
+
+# Valid AvZ2 awaitable callables / primitives (avz_coroutine.h & avz_types.h).
+_VALID_AWAITABLE_CALLS = frozenset(
+    {
+        "ADelay",
+        "ATime",
+        "AUntil",
+        "ANowDelayTime",
+        "AWaitUntil",
+        "ARelativeTime",
+        "ATimeOffset",
+        "std::suspend_always",
+        "std::suspend_never",
+        "suspend_always",
+        "suspend_never",
+        "std::move",
+        "std::forward",
+    }
+)
+_CPP_SCALAR_CASTS = frozenset(
+    {"bool", "char", "double", "float", "int", "long", "short", "signed", "unsigned"}
+)
+_CO_AWAIT_CALL_RE = re.compile(r"\bco_await\s+((?:::)?[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)\s*\(")
 
 # Soft maintainability thresholds (non-blocking P2 advisories).
 _MAX_ZOMBIE_SCAN_LOOPS = 5
@@ -76,7 +105,30 @@ _MAX_COROUTINE_LAUNCHES = 5
 _MAX_COB_WAIT_COROUTINES = 1
 _MAX_EFFECTIVE_LINES = 600
 _ZOMBIE_SCAN_RE = re.compile(r"\baAliveZombieFilter\b|\bZombieArray\s*\(")
-_CO_LAUNCH_RE = re.compile(r"\bACoLaunch\b")
+_CORO_TOKEN_RE = re.compile(r"\b(if|ACoLaunch)\b")
+_IF_CONSTEXPR_RE = re.compile(r"constexpr\b")
+_ELSE_PREFIX_RE = re.compile(r"else\b")
+_IF_AFTER_ELSE_RE = re.compile(r"if\b")
+_LOOP_HEADER_RE = re.compile(r"(?:for|while|switch)\b")
+_NAMED_CALLABLE_RE = re.compile(
+    r"^(?:&\s*)?((?:::)?[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)(?:\s*\(.*\))?$",
+    re.DOTALL,
+)
+_SINGLE_RETURN_CALL_LAMBDA_RE = re.compile(
+    r"^\[[^\]]*\]\s*(?:\([^)]*\))?(?:\s*mutable)?(?:\s*->\s*[^{]+)?\{\s*"
+    r"return\s+((?:::)?[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)\s*\(",
+    re.DOTALL,
+)
+_EXCLUDED_CALLABLE_WRAPPERS = frozenset(
+    {
+        "std::bind",
+        "std::move",
+        "std::forward",
+        "std::ref",
+        "std::cref",
+        "std::make_shared",
+    }
+)
 _CO_AWAIT_RE = re.compile(r"\bco_await\b")
 _COB_RECOVER_RE = re.compile(r"\b(?:CountReadyCobs|GetRecoverList|GetRoofRecoverList)\b")
 
@@ -574,10 +626,45 @@ def _pre_flag_blocks(code: str):
             yield match.start(), _statement_end(code, body)
 
 
+def _check_co_await_calls(code: str, orig_lines: Sequence[str], findings: list[ScriptFinding]) -> None:
+    """Intercept `co_await SomeCoroutine(...)` misuse (must use `ACoLaunch` in AvZ2)."""
+    for match in _CO_AWAIT_CALL_RE.finditer(code):
+        raw_ident = match.group(1)
+        ident = raw_ident[2:] if raw_ident.startswith("::") else raw_ident
+        if ident in _VALID_AWAITABLE_CALLS or ident in _CPP_SCALAR_CASTS:
+            continue
+        open_paren = match.end() - 1
+        close_paren = _find_matching(code, open_paren, "(", ")")
+        if close_paren == -1:
+            continue
+        after = close_paren + 1
+        while after < len(code) and code[after].isspace():
+            after += 1
+        # Only flag bare `co_await Ident(...);` statements, not arithmetic or compound expressions.
+        if after >= len(code) or code[after] != ";":
+            continue
+        line, col = _offset_to_line_col(code, match.start())
+        findings.append(
+            ScriptFinding(
+                level="P0",
+                rule="co_await_coroutine_call",
+                message=(
+                    f"检测到 `co_await {raw_ident}(...)` 疑似直接等待子协程或非可等待调用；"
+                    "AvZ2 的 `ACoroutine` 不支持直接 `co_await`（`promise_type::await_transform` "
+                    "仅接受 `int`、`ATime` 与零参谓词），请改用 `ACoLaunch(...)` 或 `AConnect(...)` 启动。"
+                ),
+                line=line,
+                col=col,
+                snippet=_line_snippet(orig_lines, line),
+            )
+        )
+
+
 def _check_wave_connections(code: str, orig_lines: Sequence[str], findings: list[ScriptFinding]) -> None:
     initializers = list(_RESUME_INIT_RE.finditer(code))
     countdowns = list(_REFRESH_LIMIT_RE.finditer(code))
-    if not initializers and not countdowns:
+    whiles = list(_PRE_FLAG_WHILE_RE.finditer(code))
+    if not initializers and not countdowns and not whiles:
         return
 
     # A nested timed connection has its own wave, even inside a pre-flag callback.
@@ -590,28 +677,252 @@ def _check_wave_connections(code: str, orig_lines: Sequence[str], findings: list
     def enclosing_call(pos):
         return next((m for m, end in reversed(connections) if m.end() <= pos < end), None)
 
-    def advise(pos, rule, message):
+    def advise(level, pos, rule, message):
         line, col = _offset_to_line_col(code, pos)
-        findings.append(ScriptFinding("P1", rule, message, line, col, _line_snippet(orig_lines, line)))
+        findings.append(ScriptFinding(level, rule, message, line, col, _line_snippet(orig_lines, line)))
 
     for init in initializers:
         call = enclosing_call(init.start())
         if call and call["wave"] == "1" and _NEGATIVE_TIME_RE.match(code, call.end()):
-            advise(init.start(), "resume_init_in_w1_connect",
+            advise("P1", init.start(), "resume_init_in_w1_connect",
                    "使用 --resume-save 从 w2 或后续波次续档时会跳过首波负时刻的初始化。"
                    "建议移至 AScript() 顶层的 ASelectCards(...) 之后，或在续档时立即初始化。")
 
-    blocks = list(_pre_flag_blocks(code)) if countdowns else []
-    for countdown in countdowns:
-        call = enclosing_call(countdown.start())
+    blocks = list(_pre_flag_blocks(code)) if (countdowns or whiles) else []
+
+    def is_pre_flag_pos(pos: int) -> bool:
+        call = enclosing_call(pos)
         if call and call["wave"].isdigit():
-            pre_flag = call["wave"] in ("9", "19")
-        else:
-            pre_flag = any(start <= countdown.start() < end for start, end in blocks)
-        if pre_flag:
-            advise(countdown.start(), "flag_prewave_refresh_countdown",
+            return call["wave"] in ("9", "19")
+        return any(start <= pos < end for start, end in blocks)
+
+    for countdown in countdowns:
+        if is_pre_flag_pos(countdown.start()):
+            advise("P1", countdown.start(), "flag_prewave_refresh_countdown",
                    "w9/w19 等待清场时 RefreshCountdown() 停在 1，收尾会提前退出。"
                    "请改判 HugeWaveCountdown() > 0，并保留 ANowWave() != w 守卫。")
+
+    for loop_match in whiles:
+        open_paren = loop_match.end() - 1
+        close_paren = _find_matching(code, open_paren, "(", ")")
+        if close_paren == -1:
+            continue
+        body_start = close_paren + 1
+        while body_start < len(code) and code[body_start].isspace():
+            body_start += 1
+        # Skip `do { ... } while (...);` tails where the statement ends immediately.
+        if body_start >= len(code) or code[body_start] == ";":
+            continue
+        if code[body_start] == "{":
+            body_end = _find_matching(code, body_start, "{", "}")
+            if body_end == -1:
+                body_end = len(code) - 1
+        else:
+            body_end = _statement_end(code, body_start)
+
+        cond = code[open_paren + 1 : close_paren]
+        body = code[body_start : body_end + 1]
+        cond_is_flag_test = bool(_FLAG_TEST_RE.search(cond) or _FLAG_REV_TEST_RE.search(cond))
+        if not cond_is_flag_test:
+            if not is_pre_flag_pos(loop_match.start()):
+                continue
+            if not (_PRE_FLAG_WAVE_VAR_TEST_RE.search(cond) or _CO_AWAIT_RE.search(body)):
+                continue
+
+        if _HUGE_WAVE_COUNTDOWN_RE.search(cond) or _HUGE_WAVE_COUNTDOWN_RE.search(body):
+            continue
+        advise("P2", loop_match.start(), "flag_prewave_cleanup_guard",
+               "w9/w19 收尾循环未检测到 HugeWaveCountdown() 判断；"
+               "旗帜波前清场阶段建议在循环条件或循环体内补充 HugeWaveCountdown() > 0 提前退出守卫，"
+               "以免刷新倒计时启动后仍继续滞留或重复补炮。")
+
+
+def _classify_co_launch_target(inner: str) -> str | None:
+    """Return a canonical callable name for deduplication, or None for anonymous lambdas."""
+    args = _split_top_level_args(inner)
+    if not args:
+        return None
+    first = args[0].strip()
+    if not first:
+        return None
+
+    direct = _NAMED_CALLABLE_RE.match(first)
+    if direct:
+        name = direct.group(1)
+        norm = name[2:] if name.startswith("::") else name
+        if norm not in _EXCLUDED_CALLABLE_WRAPPERS:
+            return norm
+
+    # Recognize thin lambda wrappers like `ACoLaunch([w] { return EndingCleanup(w); })`.
+    if first.startswith("["):
+        lam = _SINGLE_RETURN_CALL_LAMBDA_RE.match(first)
+        if lam:
+            open_paren = lam.end() - 1
+            close_paren = _find_matching(first, open_paren, "(", ")")
+            if close_paren != -1:
+                tail = first[close_paren + 1 :].strip()
+                if re.fullmatch(r";\s*}", tail):
+                    name = lam.group(1)
+                    norm = name[2:] if name.startswith("::") else name
+                    if norm not in _EXCLUDED_CALLABLE_WRAPPERS:
+                        return norm
+    return None
+
+
+def _skip_ws(code: str, pos: int, limit: int) -> int:
+    while pos < limit and code[pos].isspace():
+        pos += 1
+    return pos
+
+
+def _parse_coro_branch(
+    code: str,
+    pos: int,
+    limit: int,
+    offsets: list[int],
+) -> tuple[set[str], int, int]:
+    pos = _skip_ws(code, pos, limit)
+    if pos >= limit:
+        return set(), 0, limit
+
+    if code[pos] == "{":
+        close_brace = _find_matching(code, pos, "{", "}")
+        end = limit if close_brace == -1 else min(limit, close_brace)
+        named, anon = _analyze_coro_range(code, pos + 1, end, offsets)
+        next_pos = limit if close_brace == -1 else min(limit, close_brace + 1)
+        return named, anon, next_pos
+
+    if_match = _IF_AFTER_ELSE_RE.match(code, pos, limit)
+    if if_match:
+        return _parse_coro_if_chain(code, if_match.start(), limit, offsets)
+
+    loop_match = _LOOP_HEADER_RE.match(code, pos, limit)
+    if loop_match:
+        cur = _skip_ws(code, loop_match.end(), limit)
+        if cur < limit and code[cur] == "(":
+            close_paren = _find_matching(code, cur, "(", ")")
+            if close_paren != -1 and close_paren < limit:
+                h_named, h_anon = _analyze_coro_range(code, cur + 1, close_paren, offsets)
+                b_named, b_anon, next_pos = _parse_coro_branch(code, close_paren + 1, limit, offsets)
+                return h_named | b_named, h_anon + b_anon, next_pos
+
+    stmt_end = min(limit, _statement_end(code, pos) + 1)
+    named, anon = _analyze_coro_range(code, pos, stmt_end, offsets)
+    return named, anon, stmt_end
+
+
+def _parse_coro_if_chain(
+    code: str,
+    if_start: int,
+    limit: int,
+    offsets: list[int],
+) -> tuple[set[str], int, int]:
+    cur = if_start
+    branches: list[tuple[set[str], int]] = []
+    cond_named: set[str] = set()
+    cond_anon = 0
+
+    while True:
+        # Advance past `if` (and optional `constexpr`).
+        after_if = cur + 2
+        cur = _skip_ws(code, after_if, limit)
+        constexpr_match = _IF_CONSTEXPR_RE.match(code, cur, limit)
+        if constexpr_match:
+            cur = _skip_ws(code, constexpr_match.end(), limit)
+        if cur >= limit or code[cur] != "(":
+            return cond_named, cond_anon, max(cur, if_start + 2)
+        close_paren = _find_matching(code, cur, "(", ")")
+        if close_paren == -1 or close_paren >= limit:
+            return cond_named, cond_anon, limit
+        c_named, c_anon = _analyze_coro_range(code, cur + 1, close_paren, offsets)
+        cond_named |= c_named
+        cond_anon += c_anon
+
+        b_named, b_anon, next_pos = _parse_coro_branch(code, close_paren + 1, limit, offsets)
+        branches.append((b_named, b_anon))
+        cur = _skip_ws(code, next_pos, limit)
+
+        else_match = _ELSE_PREFIX_RE.match(code, cur, limit)
+        if not else_match:
+            break
+        after_else = _skip_ws(code, else_match.end(), limit)
+        next_if = _IF_AFTER_ELSE_RE.match(code, after_else, limit)
+        if next_if:
+            cur = next_if.start()
+            continue
+        e_named, e_anon, cur = _parse_coro_branch(code, after_else, limit, offsets)
+        branches.append((e_named, e_anon))
+        break
+
+    best_named: set[str] = set()
+    best_anon = 0
+    best_score = -1
+    for b_named, b_anon in branches:
+        score = len(b_named) + b_anon
+        if score > best_score or (score == best_score and b_anon > best_anon):
+            best_score = score
+            best_named = b_named
+            best_anon = b_anon
+    return cond_named | best_named, cond_anon + best_anon, cur
+
+
+def _analyze_coro_range(
+    code: str,
+    start: int,
+    end: int,
+    offsets: list[int],
+) -> tuple[set[str], int]:
+    named: set[str] = set()
+    anon = 0
+    pos = start
+    while pos < end:
+        match = _CORO_TOKEN_RE.search(code, pos, end)
+        if not match:
+            break
+        tok = match.group(1)
+        tok_start = match.start()
+        if tok == "if":
+            prev_ch = code[tok_start - 1] if tok_start > 0 else ""
+            if prev_ch == ".":
+                pos = match.end()
+                continue
+            c_named, c_anon, next_pos = _parse_coro_if_chain(code, tok_start, end, offsets)
+            if c_named:
+                # Choose worst-case overlap already folded in _parse_coro_if_chain; merge unique names.
+                named |= c_named
+            anon += c_anon
+            pos = next_pos if next_pos > tok_start else match.end()
+            continue
+
+        # tok == "ACoLaunch"
+        prev_ch = code[tok_start - 1] if tok_start > 0 else ""
+        if prev_ch == ".":
+            pos = match.end()
+            continue
+        open_paren = _skip_ws(code, match.end(), end)
+        if open_paren >= end or code[open_paren] != "(":
+            pos = match.end()
+            continue
+        close_paren = _find_matching(code, open_paren, "(", ")")
+        if close_paren == -1 or close_paren >= end:
+            pos = match.end()
+            continue
+        offsets.append(tok_start)
+        target = _classify_co_launch_target(code[open_paren + 1 : close_paren])
+        if target is not None:
+            named.add(target)
+        else:
+            anon += 1
+        pos = close_paren + 1
+
+    return named, anon
+
+
+def _count_coroutine_launches(code: str) -> tuple[int, list[int]]:
+    """Count effective ACoLaunch launches (dedup named callables, max across if/else chains)."""
+    offsets: list[int] = []
+    named, anon = _analyze_coro_range(code, 0, len(code), offsets)
+    return len(named) + anon, offsets
 
 
 def _check_anti_bloat(code: str, orig_lines: Sequence[str], findings: list[ScriptFinding]) -> None:
@@ -633,15 +944,16 @@ def _check_anti_bloat(code: str, orig_lines: Sequence[str], findings: list[Scrip
             )
         )
 
-    co_launches = list(_CO_LAUNCH_RE.finditer(code))
-    if len(co_launches) > _MAX_COROUTINE_LAUNCHES:
-        line, col = _offset_to_line_col(code, co_launches[0].start())
+    effective_launches, launch_offsets = _count_coroutine_launches(code)
+    if effective_launches > _MAX_COROUTINE_LAUNCHES:
+        first_offset = launch_offsets[0] if launch_offsets else 0
+        line, col = _offset_to_line_col(code, first_offset)
         findings.append(
             ScriptFinding(
                 level="P2",
                 rule="excessive_coroutines",
                 message=(
-                    f"检测到 {len(co_launches)} 处 ACoLaunch 协程启动（建议上限 {_MAX_COROUTINE_LAUNCHES}），"
+                    f"检测到 {effective_launches} 处去重后的 ACoLaunch 协程启动（建议上限 {_MAX_COROUTINE_LAUNCHES}），"
                     "请核查是否存在层叠补丁协程；优先回到 L0/L1 核对炮表或微调时机与落点"
                 ),
                 line=line,
@@ -696,6 +1008,7 @@ def run_static_checks(source: str) -> list[ScriptFinding]:
     _check_harness_decoupling(code, orig_lines, findings)
     _check_avz1_legacy(code, orig_lines, findings)
     _check_pool_reject_type(code, orig_lines, findings)
+    _check_co_await_calls(code, orig_lines, findings)
     _check_wave_connections(code, orig_lines, findings)
     _check_anti_bloat(code, orig_lines, findings)
     return findings

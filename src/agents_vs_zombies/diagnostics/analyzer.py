@@ -3,7 +3,9 @@
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 import json
+import math
 from pathlib import Path, PureWindowsPath
+import statistics
 
 from agents_vs_zombies.parser.lineup import Lineup, SCENES, parse_lineup
 from .filters import DiagnosticContext, DiagnosticFilterConfig
@@ -87,6 +89,171 @@ def _delta(before, after, pre_sample, post_sample):
                 disappeared=sorted(old.keys() - new.keys()), appeared=sorted(new.keys() - old.keys()))
 
 
+# Diagnostic review heuristics for abnormally short waves.
+# The relative ratio (0.75) and minimum sample count (3) are offline review
+# heuristics rather than PvZ engine constants.
+_SHORT_WAVE_RATIO = 0.75
+_MIN_ORDINARY_WAVE_SAMPLES = 3
+# Grounded earliest natural wave lengths from
+# external/PlantsVsZombies-decompilation/Lawn/Board.cpp:L5403-L5500
+# (documented in docs/knowledge/02-spawning-refresh-and-board.md §4.1):
+# - Ordinary wave: 401 cs (>400 elapsed) + 200 cs countdown = 601 cs.
+# - Pre-flag wave (w9/w19): 401 cs + (200 - 5) cs + 750 cs huge-wave warning = 1346 cs.
+_ORDINARY_MIN_NATURAL_LEN_CS = 601
+_PREFLAG_MIN_NATURAL_LEN_CS = 1346
+_PREFLAG_WAVES = (9, 19)
+_MAX_TRAJECTORY_FRAMES = 3
+_FLAG_MIND_CONTROLLED = 64
+
+
+def _is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _detect_short_waves(events: list[dict]) -> list[dict]:
+    """Identify abnormally short completed waves from wave_refresh events."""
+    candidates = []
+    for e in events:
+        if e.get("event") != "wave_refresh":
+            continue
+        pw = e.get("previous_wave", 0)
+        length = e.get("actual_len_cs")
+        if type(pw) is not int or pw <= 0 or not _is_number(length) or length < 0:
+            continue
+        candidates.append(e)
+
+    ordinary = [e for e in candidates if e["previous_wave"] not in (*_PREFLAG_WAVES, 20)]
+    preflag = [e for e in candidates if e["previous_wave"] in _PREFLAG_WAVES]
+    ordinary_median = (statistics.median(e["actual_len_cs"] for e in ordinary)
+                       if len(ordinary) >= _MIN_ORDINARY_WAVE_SAMPLES else None)
+
+    short_waves = []
+    for e in candidates:
+        pw = e["previous_wave"]
+        length = e["actual_len_cs"]
+        nominal = e.get("nominal_len_cs")
+        reason = None
+        baseline = None
+
+        if _is_number(nominal) and nominal > 0:
+            if length < _SHORT_WAVE_RATIO * nominal:
+                reason = "below_nominal"
+                baseline = nominal
+        elif pw in _PREFLAG_WAVES:
+            peers = [p["actual_len_cs"] for p in preflag if p is not e and p["actual_len_cs"] > 0]
+            if length <= _PREFLAG_MIN_NATURAL_LEN_CS:
+                reason = "preflag_min"
+                baseline = _PREFLAG_MIN_NATURAL_LEN_CS
+            elif peers and length < _SHORT_WAVE_RATIO * max(peers):
+                reason = "below_preflag_peer"
+                baseline = max(peers)
+        elif pw != 20:
+            if length < _ORDINARY_MIN_NATURAL_LEN_CS:
+                reason = "below_ordinary_min"
+                baseline = _ORDINARY_MIN_NATURAL_LEN_CS
+            elif ordinary_median is not None and length < _SHORT_WAVE_RATIO * ordinary_median:
+                reason = "below_median"
+                baseline = ordinary_median
+
+        if reason is not None:
+            short_waves.append({
+                "wave": pw,
+                "next_wave": e.get("wave"),
+                "actual_len_cs": length,
+                "trigger_mode": e.get("trigger_mode"),
+                "reason": reason,
+                "baseline_cs": baseline,
+            })
+    return short_waves
+
+
+def _collect_round_frames(owners: dict, events: list[dict]) -> tuple[dict[int, dict[int, Zombie]], list[int]]:
+    """Collect zombie snapshots keyed by clock BEFORE raw zombie arrays are popped."""
+    frames: dict[int, dict[int, Zombie]] = {}
+
+    def record(clock, raw):
+        if raw is None or type(clock) is not int or clock < 0:
+            return
+        parsed = {z.id: z for z in map(Zombie.from_sample, raw)}
+        if clock not in frames or (parsed and len(parsed) >= len(frames[clock])):
+            frames[clock] = parsed
+
+    for owner in owners.values():
+        record(owner.get("pre_clock", -1), owner.get("pre_zombies"))
+        record(owner.get("post_clock", -1), owner.get("post_zombies"))
+    for e in events:
+        if "zombies" in e:
+            record(e.get("clock", -1), e["zombies"])
+    return frames, sorted(frames)
+
+
+def _build_trajectory(incident: dict, frames: dict[int, dict[int, Zombie]],
+                      frame_clocks: list[int]) -> dict | None:
+    """Return up to 3 chronological pre-incident coordinates for the key zombie."""
+    clock = incident.get("clock")
+    if not _is_number(clock):
+        return None
+    # Skip completely empty frames (e.g. placeholder stubs) so up to 3
+    # informative snapshots at or before the incident clock are retained.
+    window = [c for c in frame_clocks if c <= clock and frames[c]][-_MAX_TRAJECTORY_FRAMES:]
+    if not window:
+        return None
+
+    target_row = incident.get("row") if type(incident.get("row")) is int else None
+    attacker_type = incident.get("attacker_type") if type(incident.get("attacker_type")) is int else None
+    attacker_wave = incident.get("attacker_wave") if type(incident.get("attacker_wave")) is int else None
+    attacker_x = incident.get("attacker_x") if _is_number(incident.get("attacker_x")) else None
+
+    observations: list[tuple[int, Zombie]] = []
+    for c in window:
+        for z in frames[c].values():
+            observations.append((c, z))
+    if not observations:
+        return None
+
+    # Prioritize matching attacker_type + row, then attacker_type, then incident row.
+    # Only fall back globally when neither row nor attacker_type is known.
+    tiers = []
+    if target_row is not None and attacker_type is not None:
+        tiers.append([(c, z) for c, z in observations if z.row == target_row and z.type == attacker_type])
+    if attacker_type is not None:
+        tiers.append([(c, z) for c, z in observations if z.type == attacker_type])
+    if target_row is not None:
+        tiers.append([(c, z) for c, z in observations if z.row == target_row])
+    elif attacker_type is None:
+        tiers.append(observations)
+
+    pool = next((tier for tier in tiers if tier), None)
+    if not pool:
+        return None
+
+    # Collapse per zombie ID using the observation closest to incident_clock.
+    latest_by_id: dict[int, tuple[int, Zombie]] = {}
+    for c, z in pool:
+        latest_by_id[z.id] = (c, z)
+
+    def sort_key(item: tuple[int, Zombie]):
+        c, z = item
+        mind_controlled = 1 if (z.flags & _FLAG_MIND_CONTROLLED) else 0
+        wave_mismatch = 0 if (attacker_wave is None or z.from_wave == attacker_wave) else 1
+        x_rank = abs(z.x - attacker_x) if attacker_x is not None else z.x
+        return (mind_controlled, wave_mismatch, x_rank, z.x, -c, z.id)
+
+    chosen_clock, chosen = min(latest_by_id.values(), key=sort_key)
+    del chosen_clock
+    points = [
+        {"clock": c, "x": frames[c][chosen.id].x}
+        for c in window
+        if chosen.id in frames[c]
+    ]
+    return {
+        "zombie_id": chosen.id,
+        "zombie_type": chosen.type,
+        "row": chosen.row,
+        "points": points,
+    }
+
+
 def _round(index, events, context, rules, warnings):
     owners = {}
     groups = defaultdict(list)
@@ -150,6 +317,8 @@ def _round(index, events, context, rules, warnings):
                               pre_clock=first["pre_clock"], post_clock=last["post_clock"],
                               delta=_delta(pre, post, first["pre"], last["post"])))
 
+    frames_by_clock, frame_clocks = _collect_round_frames(owners, events)
+
     end = {}
     flags_before = None
     suns = []
@@ -166,8 +335,12 @@ def _round(index, events, context, rules, warnings):
             flags_before = e.get("flags_before")
         elif kind == "round_end":
             end = e
-        elif kind == "anomaly" and e.get("kind") == "plant_lost" and e.get("layer") == "core":
-            losses += 1
+        elif kind == "anomaly" and e.get("kind") in ("plant_lost", "plant_damaged"):
+            traj = _build_trajectory(e, frames_by_clock, frame_clocks)
+            if traj is not None:
+                e["trajectory"] = traj
+            if e.get("kind") == "plant_lost" and e.get("layer") == "core":
+                losses += 1
         if kind in ("wave", "wave_refresh"):
             waves = max(waves, e.get("wave", 0))
         if kind == "wave_refresh":
@@ -176,8 +349,14 @@ def _round(index, events, context, rules, warnings):
             e["abnormal"] = e.get("previous_wave", 0) > 0 and (
                 e.get("trigger_mode") == "timeout" or e.get("actual_len_cs", 0) >= 2500)
 
+    loss_trajectory = None
+    if end.get("loss_reason") == "core_lost" and isinstance(end.get("loss_detail"), dict):
+        loss_trajectory = _build_trajectory(end["loss_detail"], frames_by_clock, frame_clocks)
+    short_waves = _detect_short_waves(events)
+
     return dict(round_index=index, result=end.get("result", "aborted"),
                 loss_reason=end.get("loss_reason"), loss_detail=end.get("loss_detail"),
+                loss_trajectory=loss_trajectory, short_waves=short_waves,
                 waves=end.get("waves_completed", waves), flags_before=flags_before,
                 flags_after=end.get("flags_completed"), core_losses=losses,
                 sun_delta=suns[-1] - suns[0] if len(suns) >= 2 else None,

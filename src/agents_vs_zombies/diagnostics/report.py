@@ -164,12 +164,41 @@ def _outliers(sample, seen, scene, delta=None):
                f"（x={c.x_left:g} 至 {c.x_right:g}）{change}")
 
 
+def _format_trajectory(traj: dict | None) -> str | None:
+    if not isinstance(traj, dict):
+        return None
+    points = traj.get("points")
+    if not points:
+        return None
+    label = f"{zombie_name(traj['zombie_type'])}#{traj['zombie_id']}"
+    coords = ", ".join(f"{p['clock']} cs: x={p['x']:g}" for p in points)
+    return f"轨迹 {label}（{coords}）"
+
+
+def _format_short_waves(short_waves: list[dict] | None) -> str | None:
+    if not short_waves:
+        return None
+    items = []
+    for item in short_waves:
+        length = item["actual_len_cs"]
+        len_str = str(length) if type(length) is int else f"{length:g}"
+        items.append(f"w{item['wave']}: {len_str} cs")
+    return f"异常偏短波长速览：{'、'.join(items)}"
+
+
 def _details(r, scene):
     """Pair each summary line with its source event or impact, if any."""
     round_loss = format_loss_reason_zh(r.get("loss_reason"), r.get("loss_detail"),
                                        scene=scene, include_attacker=True)
     if round_loss:
+        if r.get("loss_reason") == "core_lost":
+            traj = _format_trajectory(r.get("loss_trajectory"))
+            if traj:
+                round_loss += f"；{traj}"
         yield _loss_checkpoint(r), round_loss
+    short_summary = _format_short_waves(r.get("short_waves"))
+    if short_summary:
+        yield None, short_summary
     seen = set()
     repeated = {}
     for e in r["timeline"]:
@@ -181,7 +210,12 @@ def _details(r, scene):
                 repeated[detail] = repeated.get(detail, 0) + 1
                 if repeated[detail] > 1:
                     continue
-            yield e, f"{when} {detail}"
+            line = f"{when} {detail}"
+            if e["kind"] in ("plant_lost", "plant_damaged"):
+                traj = _format_trajectory(e.get("trajectory"))
+                if traj:
+                    line += f"；{traj}"
+            yield e, line
         elif kind == "harness_error":
             yield None, f"脚手架错误 {e['message']}"
         elif kind == "wave_refresh" and e["abnormal"]:
