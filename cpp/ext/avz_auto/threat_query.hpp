@@ -138,6 +138,10 @@ inline Motion Walk(double max_v, int segments) {
     return {max_v, .47 * (segments + 1) / segments, .5};
 }
 
+inline bool IsPogoBounceState(int state) {
+    return state >= 20 && state <= 28; // IsBouncingPogo:1363
+}
+
 inline Motion MotionFor(int type, int state, bool water) {
     switch (type) {
     case AZOMBONI: return {.25, 1, 1};
@@ -156,7 +160,7 @@ inline Motion MotionFor(int type, int state, bool water) {
         if (state == 59) return {.3, 1, .4};
         return Walk(.68, 36);
     case APOGO_ZOMBIE:
-        if (state >= 20 && state <= 28) return {.45, 1, .4}; // IsBouncingPogo:1363
+        if (IsPogoBounceState(state)) return {.45, 1, .4};
         return Walk(.45, 46);
     case ABALLOON_ZOMBIE:
         if (state == 73) return {.37, 1, .4};
@@ -184,7 +188,7 @@ inline bool ImmuneToChill(int type, int state) {
 }
 
 inline bool ImmuneToStop(int state) {
-    return state == 12 || state == 16 || (state >= 20 && state <= 28)
+    return state == 12 || state == 16 || IsPogoBounceState(state)
         || state == 52 || state == 54 || state == 58 || (state >= 71 && state <= 74);
 }
 
@@ -254,7 +258,10 @@ inline int TroupeSlow(AZombie& z) {
 inline Threat Snapshot(AZombie& z, int row, double defense, bool water) {
     const int type = z.Type(), state = z.State();
     const auto motion = MotionFor(type, state, water);
-    const double v = z.Speed() > 0 ? z.Speed() : motion.max_v;
+    // Pogo vaults override mVelX for one bounce. Use the steady rate for both predictions.
+    // Zombie.cpp:1126-1129, 1447-1458; ConstEnums.h:1238-1246.
+    const bool bouncing = type == APOGO_ZOMBIE && IsPogoBounceState(state);
+    const double v = !bouncing && z.Speed() > 0 ? z.Speed() : motion.max_v;
     const bool immune = ImmuneToChill(type, state);
     const int stop = immune || ImmuneToStop(state) ? 0
         : std::max({0, z.FreezeCountdown(), z.FixationCountdown()});

@@ -151,6 +151,22 @@ void Movement() {
         auto t=QueryThreats().threats.front();
         assert(Near(t.PredictAim(100),600-v*(state==58 || type==AZOMBONI ? 100 : 40)));
     }
+
+    for (int state : {20,27,28}) {
+        for (int slow : {0,1000}) {
+            const float live=state==20 ? .45f : 2.0f;
+            aAliveZombieFilter={{APOGO_ZOMBIE,2,600,270,state,0,slow,live}};
+            auto t=QueryThreats().threats.front();
+            const double v=slow ? .18 : .45;
+            assert(Near(t.PredictAim(373),600-373*v));
+            assert(Near(t.Predict(373),600-373*v));
+            t.defense_x=510;
+            assert(Near(t.Ttc(),90/v));
+        }
+    }
+    aAliveZombieFilter={{APOGO_ZOMBIE,2,600,270,0,0,0,.3f}};
+    const auto walker=QueryThreats().threats.front();
+    assert(Near(walker.PredictAim(373),600-373*.3*.47*47/46));
 }
 
 void AimActions() {
