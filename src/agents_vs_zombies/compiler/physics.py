@@ -8,10 +8,13 @@ https://github.com/vector-wlc/AsmVsZombies/blob/aa6be5262e8d5641f6b3320a577a9bd4
 https://github.com/vector-wlc/AsmVsZombies/blob/aa6be5262e8d5641f6b3320a577a9bd4e13ffa94/src/avz_cob_manager.cpp#L30-L49
 https://github.com/vector-wlc/AsmVsZombies/blob/aa6be5262e8d5641f6b3320a577a9bd4e13ffa94/inc/avz_cob_manager.h#L273-L282
 """
+from bisect import insort
+from dataclasses import dataclass
 from functools import lru_cache
 from math import ceil, inf, isqrt, log, sqrt
 
-from agents_vs_zombies.analyzer.geometry import WINTER
+from agents_vs_zombies.analyzer.geometry import ICE, ROCK, SPIKE, TALL, WINTER, grid_x
+from agents_vs_zombies.parser.lineup import COB
 
 # PVZ wiki 《精确数据》, 03:L121-124.
 COB_CD = 3475
@@ -26,6 +29,46 @@ ASH_DAMAGE = 1800
 # Plant.cpp:L4354-4371, Projectile.cpp:L613 (radius, row range).
 DEFAULT_BLAST = (115, 1)
 DOOM_BLAST = (250, 3)
+# Plant.cpp:L39,L415,L4436, 01:L94,171-173. Optimistic daytime coffee.
+ICE_CD = 5000
+COFFEE_LEAD = 298
+
+
+def stored_ice_schedule(hits, stock, empty_slots, slots, cd=ICE_CD,
+                        coffee_lead=COFFEE_LEAD, direct_uses=()):
+    """Return one absolute-clock record per wake requiring a refill.
+
+    hits are effect times, direct_uses are fixed planting times. A card
+    slot is committed for [plant, plant + cd). A cell stays occupied
+    through coffee activation. Carry a late refill forward even if the
+    requested wake has already missed its deadline.
+    """
+    if min(stock, empty_slots, coffee_lead) < 0 or slots < 1 or cd < 1:
+        raise ValueError("Invalid ice capacity or timing")
+    hits = sorted(hits)
+    reservations = sorted(direct_uses)
+    vacancies = [0] * empty_slots + hits[:stock]
+    schedule = []
+    for i, hit in enumerate(hits[stock:]):
+        # With no declared storage at all, the requested wake itself
+        # is the first possible vacancy (necessarily too late for coffee).
+        ready = max(0, vacancies[i] if vacancies else hit)
+        # Even future direct plantings reserve capacity. For each block
+        # of 'slots' uses inside one CD, skip its open forbidden interval.
+        for j in range(len(reservations) - slots + 1):
+            first, last = reservations[j], reservations[j+slots-1]
+            if last - first < cd and last - cd < ready < first + cd:
+                ready = first + cd
+        insort(reservations, ready)
+        if vacancies:
+            vacancies.append(max(hit, ready + coffee_lead))
+        needed = hit - coffee_lead
+        schedule.append(dict(wake_index=stock+i+1, hit_cs=hit, needed_by_cs=needed,
+                             ready_cs=ready, margin_cs=needed-ready,
+                             deficit_cs=max(0, ready-needed), empty_slots=empty_slots,
+                             idle_card_slots=max(0, slots-empty_slots)))
+    assert len(schedule) == max(0, len(hits)-stock)
+    return schedule
 
 
 def empty_lane_delay(scene, row):
@@ -198,6 +241,35 @@ def spawn(name, wave):
     return SPECIAL.get(name, (780 + shift, 819 + shift))
 
 
+# Zombie.cpp:L285,1104-1111,2681-2688,7986-8042, 01:L283,310,334,389.
+# Tunneling (State 32) is unaffected by winter or freeze.
+DIGGER_SLOW, DIGGER_FAST, DIGGER_TURN = .66, .68, 10
+
+
+def digger_tunnel_boundary(scene, aim_row, target_row, col, t, wave=1, plant=False):
+    """Bounds at wave-relative t. Only certify State 32 while the fast
+    edge is still underground. Return None margins outside blast reach
+    or after that edge starts rising. plant is False, 'cherry' or 'doom'.
+
+    Board.cpp:L9729, Projectile.cpp:L613, 01:L154,389. Invert blast_center
+    at an integer pixel (the column denotes the centre of its rounding bin).
+    """
+    lo, hi = spawn("digger", wave)
+    left, right = lo - DIGGER_FAST*t, hi - DIGGER_SLOW*t
+    underground = t >= 0 and left >= DIGGER_TURN
+    gap = _span(scene, aim_row, target_row, "digger", 0, col, int(left), plant, 0)
+    cx = blast_center(col, plant)[0]
+    ox, _, width, _ = BOX["digger"]
+    limit = int(left) + ox + width + gap if underground and gap >= 0 else None
+    # On a flat board the radius is constant across the lane. Keep both
+    # inclusive mX limits so simultaneous blasts can cover it jointly.
+    hit_x = (cx-gap-ox-width, cx+gap-ox) if limit is not None else None
+    return dict(underground=underground, state=32 if underground else None, hit_x=hit_x,
+                x_left=left, x_right=right, horizontal_radius=max(0, gap), cx=cx,
+                max_cx=limit, max_col=None if limit is None else (limit-blast_center(0, plant)[0])/80,
+                left_margin_px=None if limit is None else limit-cx)
+
+
 def _zomboni(x, t):
     # Zombie.cpp:L3909-3918, 01:L298-302. Solve x' = .9995*x + .1
     # as a geometric progression until x <= 400, then coast.
@@ -209,14 +281,89 @@ def _zomboni(x, t):
     return 200 + 500 * .9995 ** curve - .1 * (t - curve)
 
 
+def zomboni_crush_time(contact_x, wave=1):
+    """First integer cs of contact from the fastest spawn, relative to spawn.
+
+    Zombie.cpp:L395,3909-3918,6344,7986-8042, Plant.cpp:L5179-5196.
+    Truncate before testing the attack offset, including on the curve.
+    """
+    x = spawn("zomboni", wave)[0]
+    lo, hi = 0, 1
+    while int(_zomboni(x, hi)) + 10 > contact_x:
+        hi *= 2
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if int(_zomboni(x, mid)) + 10 <= contact_x:
+            hi = mid
+        else:
+            lo = mid + 1
+    return lo
+
+
+# SeedType IDs (also used in parser.lineup and analyzer.geometry):
+# https://github.com/ruslan831/PlantsVsZombies-decompilation/blob/325b2229a7225d73870bb69322eefcda3a45bf8d/ConstEnums.h#L1012-L1059
+# Plant.cpp:L115,267,280,286,380,
+# L5179-5196, Zombie.cpp:L6344. 01:L86-105,404-411. Both edges below
+# include the 20 px overlap requirement. A cob is anchored at its tail.
+@dataclass(frozen=True)
+class PlantTarget:
+    col: int
+    plant: str
+    left_x: int
+    contact_x: int
+    hp: int
+
+
+def _targets(board, row, *, crush=False):
+    for col in range(board.cols, 0, -1):
+        cell = board.cell(row, col)
+        seed, x = cell.plant, grid_x(col)
+        if cell.pumpkin:
+            if crush or not cell.ladder:
+                yield PlantTarget(col, "pumpkin", x+20, x+80, 4000)
+            continue
+        if seed is None and (board.cob_anchor(row, col) or not cell.occupied):
+            continue
+        # 01:L337,339, Zombie.cpp:L6279-6293,6969. Ignore plants
+        # skipped by the vehicle, and ground spikes for ordinary bites.
+        if crush and (seed in (2, 17, 20, 27) or (seed in (ICE, 15) and cell.plant_awake)):
+            continue
+        if not crush and (seed in (ROCK, SPIKE) or cell.ladder):
+            continue
+        if seed == COB:
+            yield PlantTarget(col, "cob", x+20, x+120, 300)
+        elif seed == TALL:
+            yield PlantTarget(col, "tall_nut", x+30, x+70, 8000)
+        elif seed == 3:
+            yield PlantTarget(col, "wall_nut", x+30, x+50, 4000)
+        else:
+            name = f"seed_{seed}" if seed is not None else cell.base
+            yield PlantTarget(col, name, x+30, x+50, 400 if seed == 36 else 300)
+
+
+def zomboni_wave_upper_bound(board, wave=1):
+    """Earliest contact and per-land-lane limits for an unimpeded vehicle."""
+    rows = []
+    for row in board.land_rows:
+        target = next(_targets(board, row, crush=True), None)
+        if target:
+            rows.append(dict(row=row, col=target.col, plant=target.plant,
+                             contact_x=target.contact_x,
+                             upper_bound_cs=zomboni_crush_time(target.contact_x, wave)))
+    if not rows:
+        return None
+    return dict(zomboni_wave=wave, zomboni_rows=rows,
+                zomboni_upper_bound_cs=min(r["upper_bound_cs"] for r in rows))
+
+
 # Plant.cpp:L4249-4255, Zombie.cpp:L4508-4524,7461-7478,8349-8372,
 # docs/knowledge/01 《速度模型与减速免疫》. Counters run concurrently.
 CHILL_CS = 2000 - 1
 
 
-def _motion_windows(winter, ice, slow, sustained):
+def _motion_windows(winter, ice, slow, sustained, *, cold=0):
     """Unfrozen intervals with their movement or animation speed factor."""
-    thaw = cold = 0
+    thaw = 0
     for hit in (*ice, inf):
         if thaw < hit:
             if sustained:
@@ -285,9 +432,9 @@ def _position(name, lo, hi, t, winter, ice):
         return _zomboni(lo, t), _zomboni(hi, t)
     if name == "digger":
         # Zombie.cpp:L2681-2688,2766-2773,1104-1111, 01:L284,310.
-        turn = (lo - 10) / .68
-        return (max(9, lo - .68 * t),
-                max(hi - .66 * t, 10 + .12 * max(0, t - turn - 130 - 350)))
+        turn = (lo - DIGGER_TURN) / DIGGER_FAST
+        return (max(9, lo - DIGGER_FAST * t),
+                max(hi - DIGGER_SLOW * t, DIGGER_TURN + .12 * max(0, t - turn - 130 - 350)))
     if name == "dolphin":
         # Zombie.cpp:L1764-1789, 01:L289,312,344,536. Free swim,
         # jump-in pause then -70. Pool entry itself cannot freeze.
@@ -345,9 +492,8 @@ def imp_envelope(parent, elapsed, roof=False):
     points = []
     for x, v, end in _imp_arcs(parent, roof):
         t = min(end, elapsed)
-        pos = x - 133 - 3 * t
-        h = max(0, 88 + v*t - .05*t*(t+1)/2)
-        points.append((pos - .37 * (elapsed - t), pos, h))
+        pos, h = _imp_flight(x, v, t)
+        points.append((pos - IMP_SPEED * (elapsed - t), pos, h))
     bounds = min(p[0] for p in points), max(p[1] for p in points)
     return bounds, min(p[2] for p in points), max(p[2] for p in points)
 
@@ -356,3 +502,105 @@ def imp_position(parent, elapsed, roof=False):
     """Return horizontal bounds and peak altitude at the requested time."""
     x, _, high = imp_envelope(parent, elapsed, roof)
     return x, high
+
+
+# 01:L288,318,325,386. Zombie.cpp:L140-141,6344,7015-7027,
+# Zombie.h:L31-32. Four damage per four normal (eight chilled) cs.
+IMP_SPEED = .37
+IMP_OX, IMP_WIDTH = 50, 20
+EAT_DAMAGE = EAT_TICKS = 4
+
+
+@dataclass(frozen=True)
+class ImpEatWindow:
+    """One bounding throw and its first reachable plant, absolute cs."""
+    target: PlantTarget
+    throw_cs: int
+    landing_cs: int
+    contact_cs: int
+    breach_cs: int
+    origin: float
+    velocity: float
+    motion: tuple
+
+    @property
+    def safe_window_cs(self):
+        return self.breach_cs - self.throw_cs
+
+    def position_at(self, now):
+        """Return (mPosX, altitude), holding still while eating the target."""
+        if now < self.throw_cs:
+            raise ValueError("Imp has not been thrown")
+        t = min(now, self.landing_cs) - self.throw_cs
+        x, altitude = _imp_flight(self.origin, self.velocity, t)
+        if now < self.landing_cs:
+            return x, altitude
+        # Resume unobstructed motion after the first breach for late clears.
+        walk = sum(rate * (max(0, min(end, now, self.contact_cs) - start)
+                           + max(0, min(end, now) - max(start, self.breach_cs)))
+                   for start, end, rate in self.motion)
+        return x - IMP_SPEED * walk, 0
+
+
+def _imp_flight(x, v, t):
+    # Zombie.cpp:L2137-2195,2252-2268, 01:L328. Gravity acts first.
+    return x - 133 - 3*t, max(0, 88 + v*t - .05*t*(t+1)/2)
+
+
+def _imp_contact(motion, x, target):
+    """Integrate the same event intervals as walk_time, rounding at contact."""
+    contact = None
+    remaining = ceil(target.hp / EAT_DAMAGE) * EAT_TICKS
+    for start, end, rate in motion:
+        if contact is None:
+            # int(x) + ox <= contact_x iff x < contact_x - ox + 1
+            # for nonnegative board coordinates. Check the actual truncation
+            # on equality to avoid a floating-point boundary off by one.
+            threshold = target.contact_x - IMP_OX
+            delta = max(0, ceil((x - threshold - 1) / (IMP_SPEED * rate)))
+            if int(x - IMP_SPEED * rate * delta) > threshold:
+                delta += 1
+            if start + delta > end:
+                x -= IMP_SPEED * rate * (end-start)
+                continue
+            contact = start + delta
+            start = contact
+        if remaining <= (end-start)*rate:
+            return contact, start + ceil(remaining/rate)
+        remaining -= (end-start)*rate
+    raise AssertionError("Motion must end in an unbounded interval")
+
+
+def imp_eat_windows(board, row, parent, throw_cs, *, winter=False, ice=()):
+    """First bites on each bounding arc, sorted by earliest breach.
+
+    parent is the giant's mPosX interval at release. ice contains absolute
+    Ice-shroom effect times over the giant's and Imp's lifetimes, on the
+    same clock as throw_cs. The Imp inherits the giant's remaining chill
+    at release (Zombie.cpp:L2192). Airborne Imps can chill but cannot
+    freeze (01:L318, Zombie.cpp:L7986-8042). winter models sustained slow.
+    The empty tuple means no edible target on any of the modeled paths.
+    """
+    targets = tuple(_targets(board, row))
+    # Zombie.cpp:L2192: aZombieImp->mChilledCounter = mChilledCounter.
+    # Keep pre-throw hits. The inherited counter keeps ticking in flight.
+    hits = sorted(ice)
+    paths = []
+    # 01:L328, Zombie.cpp:L2211. A wide late-wave envelope can include
+    # giants already too far left to throw. Use the limiting origin at 400.
+    if max(parent) <= 400:
+        return ()
+    origins = tuple(max(x, 400) for x in parent)
+    for x, v, duration in dict.fromkeys(_imp_arcs(origins, board.scene in ROOF)):
+        land = throw_cs + duration
+        pos, _ = _imp_flight(x, v, duration)
+        target = next((p for p in targets if int(pos)+IMP_OX+IMP_WIDTH >= p.left_x), None)
+        if target is None:
+            continue
+        cold = max([0] + [hit + CHILL_CS - land for hit in hits if hit < land])
+        ground = tuple(hit-land for hit in hits if hit >= land)
+        motion = tuple((land+a, land+b, rate) for a, b, rate in
+                       _motion_windows(winter, ground, False, winter, cold=cold))
+        contact, breach = _imp_contact(motion, pos, target)
+        paths.append(ImpEatWindow(target, throw_cs, land, contact, breach, x, v, motion))
+    return tuple(sorted(paths, key=lambda path: path.breach_cs))

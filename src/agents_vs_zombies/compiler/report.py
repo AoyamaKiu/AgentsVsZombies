@@ -22,6 +22,7 @@ class PlanReport:
     cob_timeline: list[dict] = field(default_factory=list)
     card_ledger: list[dict] = field(default_factory=list)
     transition_cs: int = 0
+    ice_schedule: list[dict] = field(default_factory=list)
     # Display metadata stays outside the public JSON schema.
     rear_covered: dict[int, list[str]] = field(default_factory=dict, repr=False)
     _ops: dict[tuple[int, int], tuple[PlanOp, ...]] = field(default_factory=dict, repr=False)
@@ -47,7 +48,9 @@ class PlanReport:
         return None if self.sun_start is None else self.sun_start - self.sun_spent
 
     def to_dict(self):
-        data = {k: v for k, v in vars(self).items() if not k.startswith("_") and k != "rear_covered"}
+        # Preserve the top-level schema. Refill clocks live on their wave.
+        data = {k: v for k, v in vars(self).items()
+                if not k.startswith("_") and k not in ("rear_covered", "ice_schedule")}
         return dict(data, sun_balance=self.sun_balance)
 
     def to_json(self):
@@ -93,12 +96,19 @@ def format_report(report: PlanReport, waves: set[int] | None = None):
         lines.append(f"  w{use['wave']} {use['card']} use={use['use_cs']} ready={use['ready_cs']} "
                      f"margin={use['margin_cs']} short={use['pessimistic_margin_cs']} cost={use['cost']}" +
                      (f" balance={use['balance']}" if use["balance"] is not None else ""))
+    for wake in report.ice_schedule:
+        if waves is None or wake["wave"] in waves:
+            lines.append(f"  w{wake['wave']} 存冰 #{wake['wake_index']} ready={wake['ready_cs']} "
+                         f"needed={wake['needed_by_cs']} margin={wake['margin_cs']:+d} cs")
     lines.append("Free movement by row (mX px / column), conditional on survival")
     for wave in report.waves:
         if waves is not None and wave["wave"] not in waves:
             continue
         lines.append(f"w{wave['wave']} start={wave['start_cs']} length={wave['wavelength']} cs "
                      f"波长区间=[{wave['min_len']},{wave['max_len']}] {wave['pressure']}")
+        for lane in wave.get("zomboni_rows", ()):
+            lines.append(f"  冰车触线 {lane['row']}-{lane['col']} {lane['plant']} "
+                         f"+{lane['upper_bound_cs']} cs")
         for win in wave["windows"]:
             bounds = "无全覆窗口" if win["t_min"] is None else (
                 f"[{win['t_min']},{win['t_max']}] 左右余量={win['left_margin_cs']}/{win['right_margin_cs']} cs")
@@ -121,6 +131,8 @@ def format_report(report: PlanReport, waves: set[int] | None = None):
 
 
 _CODE_LABELS_ZH = {
+    "IMP_EAT_WINDOW": "半血投掷小鬼可能啃穿后场",
+    "DIGGER_TUNNEL_LEFT_MISS": "穿地炸点漏掉地下矿工左界",
     "COB_CD_WRAP": "跨轮炮冷却不足",
     "EARLY_REFRESH_OVERRUN": "操作可能晚于下一波刷新",
     "EARLY_REFRESH_COB_CD": "提前刷新后炮冷却不足",
@@ -226,7 +238,8 @@ def format_summary_zh(report: PlanReport) -> str:
             label = _CODE_LABELS_ZH.get(code, code)
             where = _compress_waves([i["wave"] for i in items])
             sample = items[0]["message"]
-            if len(sample) > 90:
+            if (len(sample) > 90 and code not in ("IMP_EAT_WINDOW", "STORED_ICE_DEFICIT")
+                    and not code.startswith("EARLY_REFRESH_")):
                 sample = sample[:87] + "..."
             lines.append(f"  - {label}（{len(items)} 处，涉及 {where}）")
             lines.append(f"    示例: {sample}")

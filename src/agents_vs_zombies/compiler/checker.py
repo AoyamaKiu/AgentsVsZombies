@@ -21,11 +21,11 @@ from .windows import add_windows, first_true
 # (cooldown, sun) Plant.cpp:L27,33-34,39-42,45,48,58,60.
 # https://github.com/ruslan831/PlantsVsZombies-decompilation/blob/325b2229a7225d73870bb69322eefcda3a45bf8d/Lawn/Plant.cpp#L27-L60
 CARDS = {"puff": (750, 0), "sun_shroom": (750, 25), "lily": (750, 25),
-         "ice": (5000, 75), "doom": (5000, 125), "cherry": (5000, 150),
+         "ice": (p.ICE_CD, 75), "doom": (5000, 125), "cherry": (5000, 150),
          "jalapeno": (5000, 125), "squash": (3000, 50), "tall_nut": (3000, 125),
          "pot": (750, 25), "coffee": (750, 75)}
 HP = {"giga": GIGA.hp, "garg": GARG_HP}  # Zombie.cpp:L347,381
-COFFEE_LEAD = 298  # 01:L171-172, PVZ wiki 《精确数据》
+COFFEE_LEAD = p.COFFEE_LEAD
 DAY = ("DE", "PE", "RE")
 
 
@@ -55,39 +55,39 @@ def _ice_stock(plan, report, stored, direct):
     empty = max(0, len(spare) - plan.temp_ice)
     stock, demand = len(asleep) + plan.temp_ice, len(stored)
     slots, cd = plan.slots.get("ice", 1), CARDS["ice"][0]
-    details = dict(stock=stock, demand=demand, slots=slots)
+    details = dict(stock=stock, demand=demand, slots=slots, empty_slots=empty,
+                   idle_card_slots=max(0, slots-empty))
     if (stock and not empty and slots >= 2 and demand > stock and plan.waves[0].wave == 1
             and stored[0][1] > 3 and not any(w <= 3 for _, w, _ in direct)):
         report.alert(2, "ICE_STOCK_IDLE",
                      f"w1-w3 存冰 {stock} 格全满，{slots} 张冰卡闲置，全程需唤醒 {demand} 次",
                      1, **details)
 
-    # Each empty cell and each consumed mushroom permits one refill.
-    # The kth refill also needs the card used k-slots refills ago.
-    vacancies = [0] * empty + [hit for hit, _, _ in stored]
-    reservations = sorted(use for use, _, _ in direct)
-    # A card pool of k slots allows at most k uses in any half-open CD
-    # interval. Reserve direct plantings before placing flexible refills.
-    for i, (hit, wave, op) in enumerate(stored[stock:]):
-        ready = vacancies[i]
-        for j in range(len(reservations) - slots + 1):
-            first, last = reservations[j], reservations[j+slots-1]
-            if last - first < cd and last - cd < ready < first + cd:
-                ready = first + cd
-        if ready > hit - COFFEE_LEAD:
+    schedule = p.stored_ice_schedule((hit for hit, _, _ in stored), stock, empty, slots,
+                                     direct_uses=(use for use, _, _ in direct))
+    warned = False
+    for i, entry in enumerate(schedule):
+        _, wave, op = stored[stock+i]
+        report.ice_schedule.append(dict(entry, wave=wave, t=op.t))
+        if entry["deficit_cs"] and not warned:
+            warned = True
             report.alert(1, "STORED_ICE_DEFICIT",
-                         f"预存 {stock}，此时最多补冰 {i} 次，第 {stock+i+1} 次唤醒缺冰",
-                         wave, op.t, refills=i, **details)
-            return
-        reservations.append(ready)
-        reservations.sort()
+                         f"预存 {stock}，已补 {i} 次，第 {entry['wake_index']}/{demand} 次唤醒缺冰，"
+                         f"理论就绪 {entry['ready_cs']} cs > 需求 {entry['needed_by_cs']} cs，"
+                         f"差 {entry['deficit_cs']} cs，开局空位 {empty}，"
+                         f"{slots} 张卡中闲置 {entry['idle_card_slots']} 张",
+                         wave, op.t, refills=i, **(details | entry))
     # In steady state every stored use must be replaced, and direct ice
     # shares the same cards. Opening stock is not recurring income.
     period = report.duration_cs + report.transition_cs
-    if plan.repeat and (demand + len(direct)) * cd > slots * period:
+    if not warned and plan.repeat and (demand + len(direct)) * cd > slots * period:
+        # A rate-only violation has no failed wake in the nominal round.
+        minimum = ((demand + len(direct)) * cd + slots - 1) // slots
         report.alert(1, "STORED_ICE_DEFICIT",
-                     f"每周期需补冰 {demand} 次、现种 {len(direct)} 次，超过 {slots} 张冰卡的补充速率",
-                     **details)
+                     f"每周期需补冰 {demand} 次、现种 {len(direct)} 次，"
+                     f"{slots} 张冰卡至少需 {minimum} cs，周期差 {minimum-period} cs",
+                     refills=len(schedule), wake_index=None, ready_cs=minimum, needed_by_cs=period,
+                     margin_cs=period-minimum, deficit_cs=minimum-period, **details)
 
 
 def _resources(plan, report, cobs):
@@ -365,7 +365,7 @@ def _blast_reach(op):
     return (p.DOOM_BLAST if op.op == "doom" else p.DEFAULT_BLAST)[1]
 
 
-def _giants(report, wave, now, t, ops, giants, fronts, snap, imps):
+def _giants(report, wave, now, t, ops, giants, fronts, snap, imps, throws):
     threats = defaultdict(list)
     for g in giants:
         # Pre-wave effects only reach existing cohorts (Board.cpp:L9715-9727,
@@ -404,6 +404,7 @@ def _giants(report, wave, now, t, ops, giants, fronts, snap, imps):
             g.throw = g.start + p.throw_time(now - g.start, cold, g.ice)
             g.origin = x
             imps.append(g)
+            throws.append((wave.wave, t, now, g))
     for (source, left, line), names in threats.items():
         report.alert(1, "SMASH_LINE", f"w{source} {', '.join(names)} mX={left} "
                      f"<= {line} px before impact", wave.wave, t, line=line, from_wave=source)
@@ -411,7 +412,99 @@ def _giants(report, wave, now, t, ops, giants, fronts, snap, imps):
     # excluding a survivor. Keep projecting that risk up to first contact.
     giants[:] = [g for g in giants if g.guaranteed < HP[g.name]
                  and (g.damage < HP[g.name] or (g.smash_line is None and fronts[g.row] is not None))]
-    imps[:] = [g for g in imps if g.throw <= now or g.damage < HP[g.name]]
+    for g in imps:
+        if g.throw > now and g.damage >= HP[g.name]:
+            g.throw = None  # Killed before release, including a cross-wave volley.
+    imps[:] = [g for g in imps if g.throw is not None]
+
+
+def _imp_risks(board, report, throws, blasts):
+    """Audit even landed Imps retired from the cross-wave snapshot display."""
+    blasts.sort(key=lambda item: item[0])
+    for wave, t, trigger, g in throws:
+        if g.throw is None or "imp" in report.rear_covered.get(g.row, ()):
+            continue
+        paths = p.imp_eat_windows(board, g.row, g.origin, g.throw,
+                                  winter=g.row in report.winter_rows,
+                                  ice=(g.start + hit for hit in g.ice))
+        # Each blast need only clear the paths still alive. Report the first
+        # unprotected breach, never combine different arcs' x and altitude.
+        for path in paths:
+            clear = None
+            for hit, op in blasts:
+                if hit < g.throw or abs(op.row-g.row) > _blast_reach(op):
+                    continue
+                x, altitude = path.position_at(hit)
+                if _blast(board.scene, op, g.row, "imp", (x, x), altitude=altitude) == "full":
+                    clear = hit
+                    break
+            if clear is not None and clear <= path.breach_cs:
+                continue
+            gap = None if clear is None else clear-g.throw
+            overdue = None if clear is None else clear-path.breach_cs
+            delay = ("后续无有效拦截" if clear is None else
+                     f"{clear} cs 拦截，间隔 {gap} cs，超时 {overdue} cs")
+            target = path.target
+            label = "玉米炮" if target.plant == "cob" else target.plant
+            report.alert(1, "IMP_EAT_WINDOW",
+                         f"w{wave}{t:+d} {g.name} 半血，{g.row} 路 {target.col} 列{label}，"
+                         f"{g.throw} cs 扔出，{path.breach_cs} cs 啃穿，"
+                         f"窗口 {path.safe_window_cs} cs，{delay}",
+                         wave, t, from_wave=g.wave, trigger_cs=trigger, name=g.name,
+                         row=g.row, col=target.col, plant=target.plant, hp=target.hp,
+                         throw_cs=g.throw, landing_cs=path.landing_cs, contact_cs=path.contact_cs,
+                         safe_window_cs=path.safe_window_cs, breach_cs=path.breach_cs,
+                         next_clear_cs=clear, gap_cs=gap, overdue_cs=overdue)
+            break
+
+
+def _digger_risks(board, report, wave, t, ops, cleared):
+    """Check all simultaneous hits together before deciding a lane missed."""
+    if "digger" not in wave.zombies or t < 0:
+        return
+    lo, hi = map(int, p.position("digger", wave.wave, t))
+    for row in board.land_rows:
+        if row in cleared or "digger" in report.rear_covered.get(row, ()):
+            continue
+        misses = {}
+        covered = []
+        for op in ops:
+            if not (op.shot or op.op in ASH) or abs(op.row-row) > _blast_reach(op):
+                continue
+            if op.op == "jalapeno":
+                cleared.add(row)
+                break
+            b = p.digger_tunnel_boundary(board.scene, op.row, row, op.col, t, wave.wave,
+                                          False if op.shot else op.op)
+            if b["hit_x"] is None:
+                continue
+            start, end = b["hit_x"]
+            if start <= hi and end >= lo:
+                covered.append((start, end))
+            # M1 geometry._rear audits columns 1..3 for emergence cleanup.
+            if b["left_margin_px"] < 0 and (start <= hi or op.col > 3):
+                misses[op.row, op.col, op.op] = b
+        if row in cleared:
+            continue
+        if covered:
+            # A left-edge save suppresses this volley only. Retire the
+            # lane for later blasts only when the union leaves no holes.
+            cursor = lo
+            for start, end in sorted(covered):
+                if start > cursor:
+                    break
+                cursor = max(cursor, end+1)
+            if cursor > hi:
+                cleared.add(row)
+            if cursor > lo:
+                continue
+        for (aim, col, kind), b in misses.items():
+            miss = -b["left_margin_px"]
+            report.alert(1, "DIGGER_TUNNEL_LEFT_MISS",
+                         f"r{row} 地下矿工 State=32 左界 x={b['x_left']:.2f}，"
+                         f"{kind}({aim},{col}) 超出安全列 {b['max_col']:g}，漏 {miss} px",
+                         wave.wave, t, row=row, aim_row=aim, col=col, digger_left_x=b["x_left"],
+                         miss_px=miss, **b)
 
 
 def _positions(wave, board, report, t, start, imps):
@@ -646,6 +739,32 @@ def _ending(report, result, fresh, lanes, cleanup):
         report.alert(1, "W20_MANUAL_ENDING", "缺少兜底收尾，需人工确认 " + ", ".join(manual), 20)
 
 
+def _crush_limits(board, plan, report):
+    """Annotate short-track alerts, which may be emitted at later reuse."""
+    previous = None
+    by_wave = {}
+    for spec, result in zip(plan.waves, report.waves, strict=True):
+        bound = p.zomboni_wave_upper_bound(board, spec.wave) if "zomboni" in spec.zombies else None
+        if bound:
+            result.update(bound)
+        by_wave[spec.wave] = bound, previous
+        if bound and result["min_len"] < spec.wavelength:
+            previous = bound
+    for issue in report.warnings:
+        if not issue["code"].startswith("EARLY_REFRESH_"):
+            continue
+        bound, prior = by_wave.get(issue["wave"], (None, None))
+        # An overrun is local to this wave, unlike FIFO reuse.
+        if not bound and issue["code"] != "EARLY_REFRESH_OVERRUN":
+            bound = prior or (previous if plan.repeat else None)
+        if bound:
+            issue.update(bound)
+            end = bound["zomboni_upper_bound_cs"]
+            cells = ", ".join(f"{r['row']}-{r['col']}" for r in bound["zomboni_rows"]
+                              if r["upper_bound_cs"] == end)
+            issue["message"] += f"，w{bound['zomboni_wave']} 冰车清除上界 +{end} cs（{cells}）"
+
+
 def check_plan(plan: WavePlan, *, pressure: str = "auto", jitter_cs: int = 0) -> PlanReport:
     """Check nominal execution and optional pressure/jitter risks offline."""
     if type(jitter_cs) is not int or jitter_cs < 0:
@@ -686,7 +805,7 @@ def check_plan(plan: WavePlan, *, pressure: str = "auto", jitter_cs: int = 0) ->
         freezes.extend((wave.wave, start + op.t) for op in wave.ops if op.card == "ice")
         start += wave.wavelength
     start = 0
-    giants, imps = [], []
+    giants, imps, throws, blasts = [], [], [], []
     long_start, long_giants = 0, []
     extended = any(bounds[w.wave][1] > w.wavelength for w in plan.waves)
     lanes = None
@@ -696,6 +815,9 @@ def check_plan(plan: WavePlan, *, pressure: str = "auto", jitter_cs: int = 0) ->
                       pressure=pressure, jitter_cs=jitter_cs, min_len=bounds[wave.wave][0],
                       max_len=bounds[wave.wave][1], snapshots=[], ending=[], windows=[], right_front=[])
         report.waves.append(result)
+        refills = [e for e in report.ice_schedule if e["wave"] == wave.wave]
+        if refills:
+            result["ice_schedule"] = refills
         if wave.wave == 20:
             result["min_w20_len_cs"] = report.min_w20_len_cs
         result["pessimistic_cob_margin_cs"] = min(
@@ -719,7 +841,10 @@ def check_plan(plan: WavePlan, *, pressure: str = "auto", jitter_cs: int = 0) ->
         groups = defaultdict(list)
         for op in wave.ops:
             groups[op.t].append(op)
+            if op.shot or op.op in ASH:
+                blasts.append((start+op.t, op))
         groups.setdefault(wave.wavelength, [])
+        cleared_diggers = set()
         lines = fronts.copy()
         for t, ops in groups.items():
             report._ops[wave.wave, t] = tuple(ops)
@@ -735,7 +860,8 @@ def check_plan(plan: WavePlan, *, pressure: str = "auto", jitter_cs: int = 0) ->
                 elif op.row in lines and op.op == "shovel":
                     lines[op.row] = fronts[op.row]
             active = tuple(g for g in giants if g.start <= start + t)
-            _giants(report, wave, start+t, t, ops, giants, lines, snap, imps)
+            _giants(report, wave, start+t, t, ops, giants, lines, snap, imps, throws)
+            _digger_risks(board, report, wave, t, ops, cleared_diggers)
             if extended:
                 _right_front(report, result, long_giants, lines, long_start, t, ops)
             snap["rows"] = _positions(wave, board, report, t, start, imps)
@@ -753,4 +879,7 @@ def check_plan(plan: WavePlan, *, pressure: str = "auto", jitter_cs: int = 0) ->
             _ending(report, result, fresh, lanes, any(o.op == "ending_cleanup" for o in wave.ops))
         start += wave.wavelength
     assert not any(flights.values())
+    _imp_risks(board, report, throws, blasts)
+    if pressure == "00":
+        _crush_limits(board, plan, report)
     return report
