@@ -2,6 +2,7 @@
 // Synthetic frames, no game or injection. See cpp/README.md for build flags.
 #include "avz.h"
 #include "../checkpoints.h"
+#include "../cob_init.h"
 #include "../telemetry.h"
 #include <cassert>
 #include <filesystem>
@@ -340,6 +341,71 @@ int main() {
         return p;
     };
 
+    // A resume protects the lineup and cannon cooldowns for the entire session.
+    for (bool lineup : {false, true}) {
+        for (bool cobs : {false, true}) {
+            RunConfig options;
+            options.reset_lineup_each_round = lineup;
+            options.reset_cobs_each_round = cobs;
+            for (int round : {1, 2, 3}) {
+                auto check = [&](bool valid, bool place, bool reset, std::string_view reason) {
+                    const auto setup = DecideRoundSetup(options, valid, round);
+                    assert(setup.place_lineup == place && setup.reset_cobs == reset && setup.reason == reason);
+                };
+                options.resume_save_mode = true;
+                check(false, false, false, "config_error");
+                check(true, false, false, "resume_save");
+                options.resume_save_mode = false;
+                check(false, false, false, "config_error");
+                if (round == 1)
+                    check(true, true, true, "initial_round");
+                else if (cobs)
+                    check(true, lineup, true, "explicit_each_round");
+                else if (lineup)
+                    check(true, true, false, "lineup_replaced_no_reset");
+                else
+                    check(true, false, false, "carry_over");
+            }
+        }
+    }
+
+    {
+        reset_plants();
+        const int states[] = {35, 36, 37, 38, 35, 35, 35, 35, 35, 35};
+        for (int i = 0; i < 10; ++i) {
+            auto& p = add(i, i == 7 ? APUMPKIN : ACOB_CANNON, 0);
+            p.State() = states[i];
+            p.StateCountdown() = 500;
+        }
+        plants[4].StateCountdown() = 0;
+        plants[5].IsCrushed() = true;
+        plants[6].MRef<bool>(0x141) = true; // avz_pvz_struct.h: IsDisappeared
+        plants[8].Id() = 0;
+        plants[9].StateCountdown() = -1;
+        RunConfig options;
+        RoundInitialization init;
+        const auto first = DecideRoundSetup(options, true, 1);
+        assert(init.InitializeCobsForRound(b, 1, first));
+        const auto& stats = init.stats;
+        assert(stats.total == 6 && stats.changed == 1 && stats.unchanged == 4 && stats.skipped == 1);
+        assert(stats.total == stats.changed + stats.unchanged + stats.skipped);
+        for (int i = 0; i < 10; ++i) {
+            assert(plants[i].State() == states[i]);
+            assert(plants[i].StateCountdown() == (i == 9 ? -1 : i == 0 || i == 4 ? 0 : 500));
+        }
+        plants[0].StateCountdown() = 500;
+        assert(!init.InitializeCobsForRound(b, 1, first));
+        assert(plants[0].StateCountdown() == 500 && stats.changed == 1);
+        options.reset_lineup_each_round = true;
+        assert(init.InitializeCobsForRound(b, 2, DecideRoundSetup(options, true, 2)));
+        assert(stats.changed == 0 && stats.skipped == 0);
+        options.reset_cobs_each_round = true;
+        assert(!init.InitializeCobsForRound(b, 2, DecideRoundSetup(options, true, 2)));
+        assert(plants[0].StateCountdown() == 500);
+        assert(init.InitializeCobsForRound(b, 3, DecideRoundSetup(options, true, 3)));
+        assert(plants[0].StateCountdown() == 0 && stats.changed == 1);
+    }
+
     // FF-1: Independent Lily Pad and Flower Pot death do NOT trigger fail-fast.
     events.clear();
     reset_plants();
@@ -506,7 +572,23 @@ int main() {
         };
         RunConfig parsed;
         assert(write_and_load("ff_omit.json", "{}", parsed));
+        assert(!RunConfig{}.reset_cobs_each_round && !parsed.reset_cobs_each_round);
         assert(parsed.fail_on_core_loss == true && parsed.has_fail_fast_cells == false);
+        RunConfig guard;
+        assert(write_and_load("cobs.json", R"({"reset_cobs_each_round":true,"lineup_cells":[
+            {"row":1,"col":1,"plant":47,"base":"none"},{"row":2,"col":1,"plant":null,"base":"lily_pad"}]})", guard));
+        assert(guard.reset_cobs_each_round && guard.lineup_cells.size() == 2);
+        for (auto bad : {R"({"reset_cobs_each_round":"true"})", R"({"resume_save_mode":1})",
+                         R"({"reset_lineup_each_round":null})", R"({"scene":-1})", R"({"target_rounds":0})",
+                         R"({"lineup_cells":{}})", R"({"lineup_cells":[{"row":1,"col":2,"plant":47},{"row":0,"col":1}]})",
+                         R"({"game_speed":0})", R"({"lineup_cells":[{"row":1,"col":1}]})",
+                         R"({"lineup_cells":[{"row":1,"col":1,"base":"unknown"}]})",
+                         R"({"lineup_cells":[{"row":1,"col":1,"plant":47.5}]})", "{"}) {
+            const bool valid = write_and_load("bad_config.json", bad, guard);
+            const auto setup = DecideRoundSetup(guard, valid, 1);
+            assert(!valid && !setup.place_lineup && !setup.reset_cobs);
+            assert(std::string_view(setup.reason) == "config_error");
+        }
         assert(parsed.initial_sun == 8000 && parsed.reset_card_cds_on_start == true);
         assert(parsed.checkpoints_dir.empty() && parsed.checkpoint_window == 5 && !parsed.PreserveSave(1));
         RunConfig resumed;

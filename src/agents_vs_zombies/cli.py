@@ -308,11 +308,9 @@ def _collect_cli_run_overrides(args: argparse.Namespace) -> dict:
         overrides["background_running"] = False
     if args.reset_lineup_each_round:
         overrides["reset_lineup_each_round"] = True
-    if args.no_reset_cobs_each_round:
-        overrides["reset_cobs_each_round"] = False
     if args.no_avz_logger:
         overrides["capture_avz_logger"] = False
-    for key in ("stage_save", "checkpoint_mode", "checkpoint_window", "resume_save"):
+    for key in ("stage_save", "checkpoint_mode", "checkpoint_window", "resume_save", "reset_cobs_each_round"):
         value = getattr(args, key)
         if value is not None:
             overrides[key] = value
@@ -371,7 +369,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             auto_collect=merged.get("auto_collect", True),
             background_running=merged.get("background_running", True),
             reset_lineup_each_round=merged.get("reset_lineup_each_round", False),
-            reset_cobs_each_round=merged.get("reset_cobs_each_round", True),
+            reset_cobs_each_round=merged.get("reset_cobs_each_round", False),
             zombie_mode=merged.get("zombie_mode", "average"),
             zombies=merged.get("zombies", ()),
             timeout_sec=merged.get("timeout"),
@@ -561,7 +559,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--checkpoint-window", type=int, metavar="N",
                        help="Keep the last N waves across rounds (default 5, 0 disables).")
     run_p.add_argument("--resume-save", type=Path, metavar="PATH",
-                       help="Stage a .dat checkpoint and preserve its first-round state.")
+                       help="Stage a .dat checkpoint and prevent lineup and cannon resets for the whole session.")
     run_p.add_argument("--max-incidents", type=int, default=None, metavar="N")
     run_p.add_argument("--sampling-rules", default=None, metavar="JSON_PATH")
     run_p.add_argument("--no-avz-logger", action="store_true")
@@ -597,9 +595,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Re-place the full lineup at the start of every round.",
     )
     run_p.add_argument(
-        "--no-reset-cobs-each-round",
-        action="store_true",
-        help="Do not reset Cob Cannon ready state on subsequent rounds.",
+        "--reset-cobs-each-round",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Clear Cob Cannon arming countdowns on subsequent rounds (default off, ignored with --resume-save).",
     )
     run_p.add_argument(
         "--no-fail-on-core-loss",

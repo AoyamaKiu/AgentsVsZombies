@@ -72,6 +72,26 @@ class CheckpointTests(unittest.TestCase):
                 run_session(self.config, replace(self.opts, resume_save=path, dry_run=True))
         self.assertFalse(any(self.userdata.iterdir()))
 
+    def test_resume_guard_and_conflict_warning(self):
+        for cobs in (False, True):
+            for lineup in (False, True):
+                with self.subTest(cobs=cobs, lineup=lineup):
+                    opts = replace(self.opts, resume_save=self.save, dry_run=True,
+                                   reset_cobs_each_round=cobs, reset_lineup_each_round=lineup)
+                    lines = []
+                    summary = run_session(self.config, opts, log=lines.append)
+                    data = json.loads(summary.config_path.read_text(encoding="ascii"))
+                    self.assertTrue(data["resume_save_mode"])
+                    self.assertEqual(data["target_rounds"], 4)
+                    warnings = [line for line in lines if line.startswith("[WARN]")]
+                    self.assertEqual(len(warnings), int(cobs or lineup))
+                    if warnings:
+                        self.assertIn("--resume-save protects all rounds", warnings[0])
+                        self.assertTrue(warnings[0].isascii())
+                        for key, requested in (("reset_cobs_each_round", cobs), ("reset_lineup_each_round", lineup)):
+                            self.assertIs(data[key], requested)
+                            self.assertEqual(key in warnings[0], requested)
+
     def test_resume_stages_source_before_build(self):
         options = replace(self.opts, resume_save=str(self.save))
         with (patch.object(runner, "release_stale_session_lock"),

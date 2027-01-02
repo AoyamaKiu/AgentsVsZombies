@@ -240,7 +240,7 @@ w9、w19、w20 按陆路复用单怪最慢周期与命中延迟校准收尾伤�
 
 纯策略脚本编译为 `script.o`，与预编译 `libagent_harness.a`、`libavz.a` 经 `-Wl,--whole-archive` 链接为 `run_session.dll`，完整保留静态钩子构造函数与 `DllMain`。`BeforeScript<-10000>` 接管日志避免弹窗阻塞，`AfterTick<10000>` 识别食脑战败与紫卡核心损坏早停（延迟 1 帧收齐 `post_zombies`）。
 
-运行时同时支持跨轮滚动存档与 `--resume-save` 首轮保护，以最短路径复现偶发失守场景。
+运行时同时支持跨轮滚动存档与 `--resume-save` 续档复现。续档全会话跳过布阵与炮冷却重置，首轮另保留存档的初始阳光、卡槽冷却和出怪，第二轮起恢复按配置注怪。
 
 ![跨轮滚动存档与复现闭环](assets/checkpoint-resume-loop.svg)
 

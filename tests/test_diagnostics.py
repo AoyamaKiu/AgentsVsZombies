@@ -304,6 +304,22 @@ class FilterTests(unittest.TestCase):
 
 
 class ReportLocationTests(unittest.TestCase):
+    def test_round_start_cob_summary_and_legacy_events(self):
+        old = dict(event="round_start", round_index=1, cob_count=4, cobs_reset=0)
+        legacy = format_battle_report_zh(analyze_events([old]))
+        self.assertNotIn("玉米炮初始化", legacy)
+        events = [
+            dict(old, cobs_reset_executed=True, cobs_reset_reason="initial_round",
+                 cobs_reset=2, cobs_reset_skipped=1),
+            dict(old, round_index=2, cobs_reset_executed=False, cobs_reset_reason="carry_over"),
+            dict(old, round_index=3),
+        ]
+        report = format_battle_report_zh(analyze_events(events))
+        self.assertEqual(report.count("玉米炮初始化"), 2)
+        self.assertIn("玉米炮初始化已执行，共 4 门，清零倒计时 2 门，跳过 1 门，原因 initial_round", report)
+        self.assertIn("玉米炮初始化未执行，共 4 门，清零倒计时 0 门，原因 carry_over", report)
+        self.assertLess(report.index("第 2 轮"), report.index("carry_over"))
+
     def assert_locations(self, battle, hp, expected):
         lines = hp.splitlines()
         # Derive section bounds from the actual Markdown, excluding blank separators.

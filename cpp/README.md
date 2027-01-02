@@ -10,7 +10,8 @@
 | `harness/json_mini.h` | 零依赖 JSON（JavaScript 对象表示法）解析器与字符串转义工具 |
 | `harness/harness_config.h` | 读取 `run_config.json`（优先环境变量 `AGENT_PVZ_RUN_CONFIG`，回退 `%TEMP%\agent_pvz\run_config.json`；由 `agents_vs_zombies.runtime.runner` 兼容注入） |
 | `harness/checkpoints.h` | 跨轮滚动波次存档队列、纯 ASCII 路径写入校验与窗口淘汰逻辑 |
-| `harness/pvz_lineup_ops.{h,cpp}` | 进程内原生布阵、清场、蘑菇唤醒、土豆雷与阳光菇催熟、玉米炮首帧就绪重置及返回主界面 |
+| `harness/pvz_lineup_ops.{h,cpp}` | 进程内原生布阵、清场、蘑菇唤醒、土豆雷与阳光菇催熟、返回主界面 |
+| `harness/cob_init.h` | 布阵与炮冷却决策、每轮一次的原生装填初始化及统计 |
 | `harness/harness.cpp` | 高优先级 AvZ2 有序钩子（`-10000` / `10000`）、多轮状态追踪、自动进关与 JSONL（换行分隔 JSON）遥测输出 |
 | `harness/telemetry.{h,cpp}` | 双点观测、操作关联、固定阵型损伤、刷新与快照合并 |
 | `harness/incident.cpp` | 可选客户区抓拍与异步 BMP 写入 |
@@ -69,6 +70,8 @@ i686-w64-mingw32-clang++.exe -shared -m32 -fexperimental-library -static-libgcc 
 {
   "initial_sun": 8000,
   "reset_card_cds_on_start": true,
+  "reset_lineup_each_round": false,
+  "reset_cobs_each_round": false,
   "capture_avz_logger": true,
   "fail_on_core_loss": true,
   "fail_fast_cells": [[3, 1], [3, 6]],
@@ -104,13 +107,29 @@ i686-w64-mingw32-clang++.exe -shared -m32 -fexperimental-library -static-libgcc 
 | :--- | :--- | :--- | :--- |
 | `checkpoints_dir` | `string` | 否 | 纯 ASCII 临时快照目录；为空串时关闭波次存档 |
 | `checkpoint_window` | `int` | 否 | 跨轮连续保留的最近波数；默认 `5`，设为 `0` 时关闭 |
-| `resume_save_mode` | `bool` | 否 | 默认 `false`；设为 `true` 时保护首轮存档现场 |
+| `resume_save_mode` | `bool` | 否 | 默认 `false`；设为 `true` 时全会话禁止布阵和重置炮冷却 |
 
 写入与保护规则如下：
 
 - **波次写入与跨轮淘汰**：`AfterTick` 在激活轮次首次观测到新波次（`1 <= wave <= total_wave`）时，调用 `AAsm::SaveGame` 写入 `r<round>_w<wave>.dat` 并输出 `checkpoint` 事件。队列跨轮连续滚动，仅在写入成功且文件非空后淘汰队首旧快照；写入失败时输出 `harness_error` 并保留现有窗口。
-- **首轮现场保护**：当 `resume_save_mode == true` 且 `round_index == 1` 时，脚手架跳过布阵（`ApplyLineupToBoard`）、首轮阳光覆写（`initial_sun`）、清卡槽冷却（`ResetAllSeedCardCds`）、重置炮就绪（`ResetAllCobCannonsReady`）与出怪注入（`ApplyZombiesIfConfigured`），完整保留快照内的战场状态。倍速、显式开启的无限阳光、自动收集、遥测采样与核心损坏早停照常生效。
-- **后续轮次恢复**：从第二轮（`round_index >= 2`）起恢复常规跨轮设置，沿用 `target_rounds` 继续向后验证。
+- **续档现场保护**。全会话跳过布阵和炮冷却重置。首轮另跳过初始阳光覆写、清卡槽冷却和出怪注入，第二轮起恢复按配置注怪。倍速、显式开启的无限阳光、自动收集、遥测采样与核心损坏早停照常生效。
+
+## 玉米炮装填与跨轮继承
+
+`BeforeScript<-10000>` 按需布阵，供优先级为 `-1` 的 `ACobManager` 在 `AScript()` 前建立炮表。`EnterFight<-10000>` 补做尚未完成的布阵，调用 `InitializeCobsForRound()`，写入 `round_start`，最后由 `telemetry::Start()` 建立首帧基线。每轮只处理一次，跳过的决策同样生效。
+
+| 条件（按优先级） | 布阵 | 清零炮预备倒计时 | `cobs_reset_reason` |
+| --- | --- | --- | --- |
+| 配置读取失败或关键字段无效 | 否 | 否 | `config_error` |
+| 续档任意轮 | 否 | 否 | `resume_save` |
+| 普通首轮 | 是 | 是 | `initial_round` |
+| 后续轮开启 `reset_cobs_each_round` | 按重铺开关 | 是 | `explicit_each_round` |
+| 后续轮只开启 `reset_lineup_each_round` | 是 | 否 | `lineup_replaced_no_reset` |
+| 后续轮两项均关闭（默认） | 否 | 否 | `carry_over` |
+
+布阵需要非空阵型。仅重铺时，新炮保留 [PlantInitialize](https://github.com/ruslan831/PlantsVsZombies-decompilation/blob/325b2229a7225d73870bb69322eefcda3a45bf8d/Lawn/Plant.cpp#L420-L428) 设置的 500 cs 预备倒计时。执行初始化时只清零存活且未压扁的 `35` 态炮的正倒计时。引擎下一帧通过 [UpdateCobCannon](https://github.com/ruslan831/PlantsVsZombies-decompilation/blob/325b2229a7225d73870bb69322eefcda3a45bf8d/Lawn/Plant.cpp#L1678-L1700) 转入 `36` 并播放 `anim_charge`，装填完成后进入 `37` 并恢复待机动画。已有的装填和就绪状态保持不变，发射中（`38`）及未知状态计入跳过。
+
+按 [AvZ 的装填时间估算](https://github.com/vector-wlc/AsmVsZombies/blob/aa6be5262e8d5641f6b3320a577a9bd4e13ffa94/src/avz_memory.cpp#L440-L458)，从 `w1 -599` 进场约 125 cs 后就绪（约 `w1 -474`），早于屋顶 `w1 -387` 和陆路 `w1 -374` 的发炮时刻。进场首帧仍需等待装填。
 
 ## 核心损坏早停
 
@@ -130,7 +149,9 @@ i686-w64-mingw32-clang++.exe -shared -m32 -fexperimental-library -static-libgcc 
 
 ## JSONL 读取约定
 
-每行独立 UTF-8 JSON，逐行刷新。原有 `session_start / round_start / wave` 保持原字段；`round_end` 与 `session_end` 在战败（`result == "loss"`）时新增 `loss_reason` 与 `loss_detail` 字段，非战败省略：
+每行独立 UTF-8 JSON，逐行刷新。`round_start` 保留 `cob_count`（存活炮数）与 `cobs_reset`（实际清零数）。`cobs_reset_executed` 表示是否执行扫描，即使清零数为零也可能为 `true`。`cobs_reset_reason` 记录上表中的决策原因，`cobs_reset_skipped` 记录扫描时保守跳过的炮数。未执行时两项操作计数均为零。
+
+`round_end` 与 `session_end` 在战败（`result == "loss"`）时新增 `loss_reason` 与 `loss_detail` 字段，非战败省略：
 
 - `loss_reason`：`"core_lost"`（核心损坏早停）或 `"brains_eaten"`（僵尸进房）。
 - `loss_detail`：`core_lost` 时为对象 `{wave, clock, row, col, plant_type, cause, attacker_type, attacker_wave, attacker_x}`，无攻击者时攻击者三项为 `null`；`brains_eaten` 时为 `null`。
@@ -159,7 +180,7 @@ i686-w64-mingw32-clang++.exe -shared -m32 -fexperimental-library -static-libgcc 
 
 ### 脚手架离线帧测试
 
-`harness/tests/frames.cpp` 使用 AvZ 的真实结构访问器和合成内存，不启动游戏，覆盖双点观测、操作关联、快照合并、紫卡默认早停、南瓜壳与莲叶花盆过滤、脚本主动铲炮过滤、蹦极状态 `1/2` 判定、自定义 `fail_fast_cells`、跨轮滚动存档淘汰、空文件写盘保护与 `LoadRunConfig` 解析。用 Python `subprocess.run` 调用上述 i686 编译器，传入 `-std=c++20 -m32 -fexperimental-library -static -Wall -O2 -Icpp/harness/tests -I<avz>/inc cpp/harness/tests/frames.cpp cpp/harness/telemetry.cpp cpp/harness/incident.cpp -lgdi32 -luser32 -o <临时目录>/frames.exe` 后运行产物。测试专用头目录只用于此目标。生产构建由 `builder.py` 自动收集 `cpp/harness/` 顶层所有 `.cpp`。
+`harness/tests/frames.cpp` 使用 AvZ 的真实结构访问器和合成内存，不启动游戏，覆盖跨轮决策、炮状态与计数守恒、同轮幂等、双点观测、操作关联、快照合并、紫卡默认早停、南瓜壳与莲叶花盆过滤、脚本主动铲炮过滤、蹦极状态 `1/2` 判定、自定义 `fail_fast_cells`、跨轮滚动存档淘汰、空文件写盘保护与 `LoadRunConfig` 解析。用 Python `subprocess.run` 调用上述 i686 编译器，传入 `-std=c++20 -m32 -fexperimental-library -static -Wall -O2 -Icpp/harness/tests -I<avz>/inc cpp/harness/tests/frames.cpp cpp/harness/telemetry.cpp cpp/harness/incident.cpp -lgdi32 -luser32 -o <临时目录>/frames.exe` 后运行产物。测试专用头目录只用于此目标。生产构建由 `builder.py` 自动收集 `cpp/harness/` 顶层所有 `.cpp`。
 
 ### 零宏原语离线测试与真实头预检
 

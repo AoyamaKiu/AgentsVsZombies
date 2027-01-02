@@ -343,7 +343,7 @@ class SessionOptions:
     auto_collect: bool = True
     background_running: bool = True
     reset_lineup_each_round: bool = False
-    reset_cobs_each_round: bool = True
+    reset_cobs_each_round: bool = False
     zombie_mode: str = "average"
     zombies: tuple[int, ...] = ()
     timeout_sec: float | None = None
@@ -888,6 +888,11 @@ def _format_event_line(event: dict) -> str:
         "flags_after",
         "game_clock",
         "cobs_ready",
+        "cob_count",
+        "cobs_reset_executed",
+        "cobs_reset",
+        "cobs_reset_skipped",
+        "cobs_reset_reason",
     ):
         if key in event:
             parts.append(f"{key}={event[key]}")
@@ -968,6 +973,10 @@ def run_session(
     total, idle = resolve_timeouts(options.rounds, options.speed, options.timeout_sec, options.idle_timeout_sec)
     options = replace(options, timeout_sec=total, idle_timeout_sec=idle)
     payload = build_run_config(lineup, options, telemetry_path=telemetry_path)
+    if payload["resume_save_mode"]:
+        conflicts = [key for key in ("reset_cobs_each_round", "reset_lineup_each_round") if payload[key]]
+        if conflicts:
+            log(f"[WARN] --resume-save protects all rounds. Ignoring {', '.join(conflicts)} for this session.")
     rules = payload["sampling_rules"]
     incidents = None
     if not options.dry_run and rules.get("capture_incidents"):

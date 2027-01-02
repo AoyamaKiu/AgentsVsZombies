@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <climits>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -75,7 +76,7 @@ struct RunConfig {
     bool auto_collect = true;
     bool background_running = true;
     bool reset_lineup_each_round = false;
-    bool reset_cobs_each_round = true;
+    bool reset_cobs_each_round = false;
     // "average" (ASetZombieMode::AVERAGE) or "internal" (ASetZombieMode::INTERNAL).
     std::string zombie_mode = "average";
     std::vector<int> zombies;
@@ -128,25 +129,26 @@ inline std::string ResolveDefaultPath(const char* suffix) {
     return temp + "agent_pvz\\" + suffix;
 }
 
-inline BaseType ParseBaseType(const json::Value* v) {
+inline std::optional<BaseType> ParseBaseType(const json::Value* v) {
     if (!v || v->is_null())
         return BaseType::None;
     if (v->is_number()) {
-        int id = v->as_int(0);
-        if (id >= 0 && id <= 3)
-            return static_cast<BaseType>(id);
-        return BaseType::None;
+        if (v->num_val >= 0 && v->num_val <= 3 && std::trunc(v->num_val) == v->num_val)
+            return static_cast<BaseType>(v->as_int());
+        return std::nullopt;
     }
     if (v->is_string()) {
         const std::string& s = v->str_val;
+        if (s == "none") return BaseType::None;
         if (s == "lily_pad" || s == "lily") return BaseType::LilyPad;
         if (s == "flower_pot" || s == "pot") return BaseType::FlowerPot;
         if (s == "grave") return BaseType::Grave;
     }
-    return BaseType::None;
+    return std::nullopt;
 }
 
 inline bool LoadRunConfig(RunConfig& cfg, std::string& err_out) {
+    err_out.clear();
     cfg = RunConfig{};
     std::string path = GetEnvString("AGENT_PVZ_RUN_CONFIG");
     if (path.empty())
@@ -180,9 +182,32 @@ inline bool LoadRunConfig(RunConfig& cfg, std::string& err_out) {
         return false;
     }
 
-    if (auto* v = root.get("game_mode")) cfg.game_mode = std::clamp(v->as_int(13), 0, 73);
-    if (auto* v = root.get("scene")) cfg.scene = std::clamp(v->as_int(2), 0, 5);
-    if (auto* v = root.get("target_rounds")) cfg.target_rounds = std::max(1, v->as_int(3));
+    // Keep diagnostics reachable even if a later field fails validation.
+    if (auto* v = root.get("telemetry_path"); v && v->is_string() && !v->str_val.empty())
+        cfg.telemetry_path = v->str_val;
+
+    for (auto key : {"resume_save_mode", "reset_lineup_each_round", "reset_cobs_each_round",
+                     "reset_card_cds_on_start", "unlimited_sun"}) {
+        if (auto* v = root.get(key); v && !v->is_bool()) {
+            err_out = std::string(key) + " must be a boolean";
+            return false;
+        }
+    }
+    auto read_int = [&](const json::Value& obj, const char* key, int low, int high, int& out) {
+        auto* v = obj.get(key);
+        if (!v)
+            return true;
+        if (!v->is_number() || v->num_val < low || v->num_val > high || std::trunc(v->num_val) != v->num_val) {
+            err_out = std::string(key) + " must be an integer in range";
+            return false;
+        }
+        out = static_cast<int>(v->num_val);
+        return true;
+    };
+    if (!read_int(root, "game_mode", 0, 73, cfg.game_mode) ||
+        !read_int(root, "scene", 0, 5, cfg.scene) ||
+        !read_int(root, "target_rounds", 1, INT_MAX, cfg.target_rounds))
+        return false;
     if (auto* v = root.get("resume_save_mode")) cfg.resume_save_mode = v->as_bool(false);
     if (auto* v = root.get("checkpoint_window")) {
         if (!v->is_number() || v->num_val < 0 || v->num_val > INT_MAX ||
@@ -200,7 +225,14 @@ inline bool LoadRunConfig(RunConfig& cfg, std::string& err_out) {
         }
         cfg.checkpoints_dir = v->str_val;
     }
-    if (auto* v = root.get("game_speed")) cfg.game_speed = static_cast<float>(v->as_double(1.0));
+    if (auto* v = root.get("game_speed")) {
+        const float speed = static_cast<float>(v->as_double());
+        if (!std::isfinite(speed) || speed <= 0) {
+            err_out = "game_speed must be a positive number";
+            return false;
+        }
+        cfg.game_speed = speed;
+    }
     if (auto* v = root.get("initial_sun")) {
         if (v->is_null()) {
             cfg.initial_sun = -1;
@@ -220,7 +252,7 @@ inline bool LoadRunConfig(RunConfig& cfg, std::string& err_out) {
     if (auto* v = root.get("auto_collect")) cfg.auto_collect = v->as_bool(true);
     if (auto* v = root.get("background_running")) cfg.background_running = v->as_bool(true);
     if (auto* v = root.get("reset_lineup_each_round")) cfg.reset_lineup_each_round = v->as_bool(false);
-    if (auto* v = root.get("reset_cobs_each_round")) cfg.reset_cobs_each_round = v->as_bool(true);
+    if (auto* v = root.get("reset_cobs_each_round")) cfg.reset_cobs_each_round = v->as_bool(false);
     if (auto* v = root.get("fail_on_core_loss")) cfg.fail_on_core_loss = v->as_bool(true);
     if (auto* v = root.get("fail_fast_cells"); v && !v->is_null()) {
         if (!v->is_array()) {
@@ -247,9 +279,6 @@ inline bool LoadRunConfig(RunConfig& cfg, std::string& err_out) {
         }
     }
     if (auto* v = root.get("zombie_mode"); v && v->is_string()) cfg.zombie_mode = v->as_string("average");
-    if (auto* v = root.get("telemetry_path"); v && v->is_string() && !v->str_val.empty()) {
-        cfg.telemetry_path = v->str_val;
-    }
 
     if (auto* v = root.get("capture_avz_logger")) cfg.capture_avz_logger = v->as_bool(true);
     if (auto* v = root.get("sampling_rules"); v && v->is_object()) {
@@ -293,23 +322,36 @@ inline bool LoadRunConfig(RunConfig& cfg, std::string& err_out) {
         }
     }
 
-    if (auto* v = root.get("lineup_cells"); v && v->is_array()) {
+    if (auto* v = root.get("lineup_cells")) {
+        if (!v->is_array()) {
+            err_out = "lineup_cells must be an array";
+            return false;
+        }
         cfg.lineup_cells.clear();
         cfg.lineup_cells.reserve(v->arr_val.size());
         for (const auto& item : v->arr_val) {
-            if (!item.is_object())
-                continue;
             LineupCell cell;
-            if (auto* f = item.get("row")) cell.row = f->as_int(0);
-            if (auto* f = item.get("col")) cell.col = f->as_int(0);
-            if (cell.row < 1 || cell.row > 6 || cell.col < 1 || cell.col > 9)
-                continue;
-            cell.base = ParseBaseType(item.get("base"));
-            if (auto* f = item.get("base_im")) cell.base_im = f->as_bool(false);
-            if (auto* f = item.get("plant"); f && f->is_number()) {
-                int p = f->as_int(-1);
-                cell.plant = (p >= 0 && p <= 47) ? p : -1;
+            if (!item.is_object() || !item.get("row") || !item.get("col") ||
+                !read_int(item, "row", 1, 6, cell.row) || !read_int(item, "col", 1, 9, cell.col)) {
+                err_out = "invalid lineup cell coordinates";
+                return false;
             }
+            for (auto key : {"base_im", "imitater", "plant_im", "wake", "plant_awake", "pumpkin",
+                             "pumpkin_im", "coffee", "coffee_im", "ladder", "grave"}) {
+                if (auto* f = item.get(key); f && !f->is_bool()) {
+                    err_out = std::string("invalid lineup cell flag: ") + key;
+                    return false;
+                }
+            }
+            auto base = ParseBaseType(item.get("base"));
+            if (!base) {
+                err_out = "invalid lineup cell base";
+                return false;
+            }
+            cell.base = *base;
+            if (auto* f = item.get("base_im")) cell.base_im = f->as_bool(false);
+            if (auto* f = item.get("plant"); f && !f->is_null() && !read_int(item, "plant", -1, 47, cell.plant))
+                return false;
             if (auto* f = item.get("imitater")) cell.imitater = f->as_bool(false);
             else if (auto* f = item.get("plant_im")) cell.imitater = f->as_bool(false);
 
@@ -325,6 +367,11 @@ inline bool LoadRunConfig(RunConfig& cfg, std::string& err_out) {
             if (cell.base == BaseType::Grave)
                 cell.grave = true;
 
+            if (cell.base == BaseType::None && cell.plant < 0 && !cell.pumpkin &&
+                !cell.coffee && !cell.ladder && !cell.grave) {
+                err_out = "empty lineup cell";
+                return false;
+            }
             cfg.lineup_cells.push_back(cell);
         }
     }

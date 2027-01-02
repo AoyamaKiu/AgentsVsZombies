@@ -43,6 +43,7 @@ from agents_vs_zombies.runtime import (
 from agents_vs_zombies.runtime.config import EXPECTED_SAVE_FILES
 from agents_vs_zombies.runtime.runner import (
     PURPLE_CARD_PLANTS,
+    _format_event_line,
     ProcessWatcher,
     SessionSummary,
     find_process_pids,
@@ -298,6 +299,46 @@ class TestSaves(unittest.TestCase):
 
 
 class TestRunnerAndCLI(unittest.TestCase):
+    def test_cob_reset_cli_tristate_and_precedence(self):
+        parser = build_parser()
+        self.assertIsNone(parser.parse_args(["run"]).reset_cobs_each_round)
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"TEMP": tmp}):
+            root = Path(tmp)
+            ws = init_workspace(root, "demo", PE24_CODE)
+            local = root / "local.toml"
+            local.write_text(f'[paths]\nbuild_dir = "{root.as_posix()}"\n', encoding="utf-8")
+            cfg = root / "run.toml"
+
+            def check(expected, *args):
+                with self.subTest(args=args, expected=expected), redirect_stdout(StringIO()):
+                    self.assertEqual(main(["run", "--workspace", str(ws), "--config", str(local),
+                                           "--dry-run", *args]), 0)
+                    data = json.loads((root / "session/run_config.json").read_text(encoding="utf-8"))
+                    self.assertIs(data["reset_cobs_each_round"], expected)
+
+            check(False)
+            with (ws / "workspace.toml").open("a", encoding="utf-8") as f:
+                f.write("\nreset_cobs_each_round = true\n")
+            check(True)
+            cfg.write_text("reset_cobs_each_round = false\n", encoding="utf-8")
+            check(False, "--run-config", str(cfg))
+            check(True, "--run-config", str(cfg), "--reset-cobs-each-round")
+            cfg.write_text("reset_cobs_each_round = true\n", encoding="utf-8")
+            check(False, "--run-config", str(cfg), "--no-reset-cobs-each-round")
+
+    def test_round_start_console_telemetry(self):
+        old = dict(event="round_start", round_index=1, cob_count=3, cobs_reset=0)
+        line = _format_event_line(old)
+        self.assertIn("cobs_reset=0", line)
+        self.assertNotIn("cobs_reset_reason", line)
+        for executed, changed, reason in [(True, 2, "initial_round"), (False, 0, "resume_save")]:
+            event = dict(old, cobs_reset_executed=executed, cobs_reset=changed,
+                         cobs_reset_reason=reason, cobs_reset_skipped=int(executed))
+            line = _format_event_line(event)
+            for key, value in event.items():
+                if key != "event":
+                    self.assertIn(f"{key}={value}", line)
+
     def test_build_run_config_from_pe24(self):
         lineup = parse_lineup(PE24_CODE)
         options = SessionOptions(
@@ -323,7 +364,8 @@ class TestRunnerAndCLI(unittest.TestCase):
         self.assertTrue(payload["auto_collect"])
         self.assertTrue(payload["background_running"])
         self.assertFalse(payload["reset_lineup_each_round"])
-        self.assertTrue(payload["reset_cobs_each_round"])
+        self.assertFalse(options.reset_cobs_each_round)
+        self.assertFalse(payload["reset_cobs_each_round"])
         self.assertTrue(payload["fail_on_core_loss"])
         self.assertEqual(payload["zombie_mode"], "average")
         self.assertEqual(payload["zombies"], [0, 2, 16, 23, 32])
@@ -1032,6 +1074,7 @@ class TestFailFastAndRunConfig(unittest.TestCase):
         self.assertEqual(parsed["rounds"], 3)
         self.assertEqual(parsed["initial_sun"], 8000)
         self.assertTrue(parsed["reset_card_cds_on_start"])
+        self.assertFalse(parsed["reset_cobs_each_round"])
         text = example.read_text(encoding="utf-8")
         for forbidden in ("dev_notes", "corpus/wiki", "pe_kongzha6", "空炸六炮", "E:/PVZ", "D:/llvm-mingw"):
             self.assertNotIn(forbidden, text)

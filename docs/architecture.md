@@ -99,6 +99,8 @@
 - `BeforeTick<-10000>` 与 `AfterTick<10000>` 双点观测，记录操作前后实体快照。
 - `BeforeScript<-10000>` 接管 `AvZ2` 内部警告与错误日志，转写 JSONL 避免弹窗阻塞。
 - 紫卡本体（`40..47`）核心损坏早停（Fail-Fast），支持按坐标增删，触发后延迟 1 帧收齐 `post_zombies` 再退回主界面。
+- `BeforeScript<-10000>` 按需布阵，供 `ACobManager` 建表。`EnterFight<-10000>` 依次补齐布阵、处理本轮炮冷却、记录 `round_start`、调用 `telemetry::Start()` 建立基线。
+- `cob_init.h` 将重铺与炮冷却分开决策。普通首轮仅清零预备态炮的正倒计时，由引擎同步装填和待机动画。后续轮两个开关默认关闭，仅重铺时保留新炮原生冷却。配置无效时两项均跳过。详见[跨轮决策表](../cpp/README.md#玉米炮装填与跨轮继承)。
 - `checkpoints.h` 维护跨轮存活的滚动存档队列。
 
 ### 零宏策略原语库
@@ -115,11 +117,11 @@
 
 ## 滚动存档与复现闭环
 
-为支持跨轮压测中的精准现场复现，运行时通过 `cpp/harness/checkpoints.h` 与 `runtime/workspace.py` 实现跨轮滚动存档与 `--resume-save` 首轮保护。
+为支持跨轮压测中的精准现场复现，运行时通过 `cpp/harness/checkpoints.h` 与 `runtime/workspace.py` 实现跨轮滚动存档与 `--resume-save` 续档保护。
 
 ![跨轮滚动存档与复现闭环](assets/checkpoint-resume-loop.svg)
 
-`SaveWaveCheckpoint` 仅在新快照写入成功且文件字节数非空后才将新文件入队并淘汰队首；删除旧文件失败时保留队首并于下一波重试。进入 `--resume-save` 模式时，`PreserveSave(1)` 为真，第 1 轮自动跳过布阵、初始阳光注入、清卡槽冷却、重置炮状态与注怪，完整保留快照现场；第 2 轮起恢复 `reset_cobs_each_round`、`reset_lineup_each_round` 与 `ASetZombies` 等常规跨轮设置。
+`SaveWaveCheckpoint` 仅在新快照写入成功且文件字节数非空后才将新文件入队并淘汰队首；删除旧文件失败时保留队首并于下一波重试。续档全会话禁止重铺与炮冷却重置。首轮还跳过初始阳光注入、清卡槽冷却和注怪。第 2 轮起恢复按配置注怪。
 
 ## 后续演进方向
 

@@ -10,6 +10,7 @@
 
 #include "harness_config.h"
 #include "checkpoints.h"
+#include "cob_init.h"
 #include "json_mini.h"
 #include "pvz_lineup_ops.h"
 #include "telemetry.h"
@@ -43,7 +44,9 @@ constexpr int kEnterGameMaxRetries = 10;
 struct HarnessState {
     RunConfig cfg;
     std::deque<CheckpointEntry> checkpoints;
-    bool config_loaded = false;
+    bool config_valid = false;
+    RoundSetup setup{};
+    RoundInitialization initialization;
     bool session_started = false;
     bool session_ended = false;
     bool bg_patch_applied = false;
@@ -179,7 +182,7 @@ void CollectBasicItems() {
 }
 
 void ApplyZombiesIfConfigured() {
-    if (g_state.cfg.zombies.empty() || g_state.cfg.PreserveSave(g_state.round_index))
+    if (!g_state.config_valid || g_state.cfg.zombies.empty() || g_state.cfg.PreserveSave(g_state.round_index))
         return;
     ASetZombieMode mode = (g_state.cfg.zombie_mode == "internal")
                               ? ASetZombieMode::INTERNAL
@@ -190,20 +193,15 @@ void ApplyZombiesIfConfigured() {
 
 // Place before AScript so ACobManager sees the lineup, with a fallback on fight entry.
 void PrepareLineup() {
-    if (g_state.cfg.PreserveSave(g_state.round_index))
+    if (!g_state.setup.place_lineup || g_state.lineup_placed_this_round || g_state.cfg.lineup_cells.empty())
         return;
-    if (!g_state.lineup_placed_this_round && !g_state.cfg.lineup_cells.empty() &&
-        (g_state.round_index == 1 || g_state.cfg.reset_lineup_each_round)) {
-        g_state.last_placement_stats = ApplyLineupToBoard(g_state.cfg);
-        g_state.lineup_placed_this_round = true;
-    } else if (g_state.round_index == 1 || g_state.cfg.reset_cobs_each_round) {
-        auto [cob_count, cobs_reset] = ResetAllCobCannonsReady();
-        g_state.last_placement_stats.cob_count = cob_count;
-        g_state.last_placement_stats.cobs_reset += cobs_reset;
-    }
+    g_state.last_placement_stats = ApplyLineupToBoard(g_state.cfg);
+    g_state.lineup_placed_this_round = true;
 }
 
 void PrepareSun(AMainObject& board) {
+    if (!g_state.config_valid)
+        return;
     if (g_state.round_index == 1 && !g_state.cfg.resume_save_mode && g_state.cfg.initial_sun >= 0)
         board.Sun() = g_state.cfg.initial_sun;
     if (g_state.cfg.unlimited_sun && board.Sun() < 8000)
@@ -230,13 +228,9 @@ int ResetAllSeedCardCds(AMainObject& main_obj) {
 }
 
 void InitSessionIfNeeded() {
-    std::string err;
-    if (!g_state.config_loaded) {
-        LoadRunConfig(g_state.cfg, err);
-        g_state.config_loaded = true;
-    }
-
     if (!g_state.session_started) {
+        std::string err;
+        g_state.config_valid = LoadRunConfig(g_state.cfg, err);
         g_state.session_started = true;
         if (g_state.cfg.background_running) {
             g_state.bg_patch_applied = SetBackgroundRunning(true);
@@ -314,6 +308,37 @@ protected:
     }
 };
 
+// EnterFight may be the first hook with a board available.
+bool BeginRoundIfNeeded(AMainObject& board) {
+    const int round = g_state.rounds_completed + 1;
+    if (g_state.round_index == round)
+        return false;
+    g_state.round_index = round;
+    g_state.setup = DecideRoundSetup(g_state.cfg, g_state.config_valid, round);
+    g_state.round_start_completed_rounds = board.CompletedRounds();
+    if (g_state.rounds_completed == 0) {
+        g_state.initial_completed_rounds = g_state.round_start_completed_rounds;
+    }
+    g_state.last_completed_rounds = g_state.round_start_completed_rounds;
+
+    g_state.round_active = false;
+    g_state.lineup_placed_this_round = false;
+    g_state.zombies_applied_this_round = false;
+    g_state.waves_seen_this_round = 0;
+    g_state.last_wave_logged = 0;
+    g_state.last_game_clock = 0;
+    g_state.last_sun = board.Sun();
+    g_state.last_cob_count = 0;
+    g_state.last_board_result = 0;
+    g_state.last_collect_clock = -100;
+    g_state.core_lost_trigger_clock = -1;
+    g_state.round_had_loss = false;
+    g_state.last_loss_reason.clear();
+    g_state.last_loss_detail = telemetry::CoreLossInfo{};
+    g_state.last_placement_stats = PlacementStats{};
+    return true;
+}
+
 class HarnessBeforeScriptHook : public AOrderedBeforeScriptHook<-10000> {
 protected:
     void _BeforeScript() override {
@@ -329,31 +354,8 @@ protected:
         }
 
         auto* main_obj = AGetMainObject();
-        if (!main_obj)
+        if (!main_obj || !BeginRoundIfNeeded(*main_obj))
             return;
-
-        g_state.round_index = g_state.rounds_completed + 1;
-        g_state.round_start_completed_rounds = main_obj->CompletedRounds();
-        if (g_state.rounds_completed == 0) {
-            g_state.initial_completed_rounds = g_state.round_start_completed_rounds;
-        }
-        g_state.last_completed_rounds = g_state.round_start_completed_rounds;
-
-        g_state.round_active = false;
-        g_state.lineup_placed_this_round = false;
-        g_state.zombies_applied_this_round = false;
-        g_state.waves_seen_this_round = 0;
-        g_state.last_wave_logged = 0;
-        g_state.last_game_clock = 0;
-        g_state.last_sun = main_obj->Sun();
-        g_state.last_cob_count = 0;
-        g_state.last_board_result = 0;
-        g_state.last_collect_clock = -100;
-        g_state.core_lost_trigger_clock = -1;
-        g_state.round_had_loss = false;
-        g_state.last_loss_reason.clear();
-        g_state.last_loss_detail = telemetry::CoreLossInfo{};
-        g_state.last_placement_stats = PlacementStats{};
 
         // Keep preview pan, card selection, and "Ready, Set, Plant!" at natural 1.0x speed.
         // Configured game_speed is applied in EnterFight<-10000> once combat starts.
@@ -379,10 +381,10 @@ protected:
         }
 
         auto* main_obj = AGetMainObject();
-        if (!main_obj)
+        if (!main_obj || g_state.round_active)
             return;
-
-        if (g_state.cfg.game_speed >= 0.01f) {
+        BeginRoundIfNeeded(*main_obj);
+        if (g_state.config_valid && g_state.cfg.game_speed >= 0.01f) {
             ASetGameSpeed(g_state.cfg.game_speed);
         }
         if (!g_state.zombies_applied_this_round) {
@@ -390,15 +392,19 @@ protected:
         }
         PrepareSun(*main_obj);
         int cards_reset = 0;
-        if (g_state.round_index == 1 && !g_state.cfg.resume_save_mode && g_state.cfg.reset_card_cds_on_start) {
+        if (g_state.config_valid && g_state.round_index == 1 && !g_state.cfg.resume_save_mode &&
+            g_state.cfg.reset_card_cds_on_start) {
             cards_reset = ResetAllSeedCardCds(*main_obj);
         }
         PrepareLineup();
+        if (!g_state.initialization.InitializeCobsForRound(*main_obj, g_state.round_index, g_state.setup))
+            return;
+        const auto& cobs = g_state.initialization.stats;
 
         g_state.round_active = true;
         g_state.last_game_clock = main_obj->GameClock();
         g_state.last_sun = main_obj->Sun();
-        g_state.last_cob_count = CountLiveCobs();
+        g_state.last_cob_count = g_state.setup.reset_cobs ? cobs.total : CountLiveCobs();
 
         std::ostringstream oss;
         oss << "{\"event\":\"round_start\""
@@ -413,7 +419,10 @@ protected:
             << ",\"plants_placed\":" << g_state.last_placement_stats.plants_placed
             << ",\"plant_count\":" << CountLivePlants()
             << ",\"cob_count\":" << g_state.last_cob_count
-            << ",\"cobs_reset\":" << g_state.last_placement_stats.cobs_reset
+            << ",\"cobs_reset\":" << cobs.changed
+            << ",\"cobs_reset_executed\":" << (g_state.setup.reset_cobs ? "true" : "false")
+            << ",\"cobs_reset_reason\":" << json::EscapeString(g_state.setup.reason)
+            << ",\"cobs_reset_skipped\":" << cobs.skipped
             << ",\"zombies_present\":" << FormatIntArray(ReadPresentZombieTypes())
             << "}";
         WriteTelemetryLine(oss.str());
@@ -551,12 +560,12 @@ protected:
 
         g_state.last_board_result = pvz->MRef<int>(kOffBoardResult);
 
-        if (g_state.cfg.unlimited_sun && main_obj->Sun() < 8000) {
+        if (g_state.config_valid && g_state.cfg.unlimited_sun && main_obj->Sun() < 8000) {
             main_obj->Sun() = 8000;
         }
 
         int clock = main_obj->GameClock();
-        if (g_state.cfg.auto_collect && clock - g_state.last_collect_clock >= 10) {
+        if (g_state.config_valid && g_state.cfg.auto_collect && clock - g_state.last_collect_clock >= 10) {
             CollectBasicItems();
             g_state.last_collect_clock = clock;
         }

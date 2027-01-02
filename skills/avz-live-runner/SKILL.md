@@ -58,6 +58,7 @@ avz-agent run --workspace workspaces/<name> --capture-incidents --max-incidents 
 推荐使用 `--run-config <PATH>`（兼容 `.toml` 与 `.json`，参考 `config/run.example.toml`）固化压测矩阵，避免反复拼写超长命令行：
 
 - **覆盖优先级**：CLI 显式参数 > `--run-config` 文件 > `workspace.toml` > 内置默认值。
+- **跨轮炮冷却**。普通首轮清零预备态炮的正倒计时，等待引擎完成装填。后续轮默认继承，`--reset-cobs-each-round` 与 `--no-reset-cobs-each-round` 可显式覆盖配置。仅开启 `reset_lineup_each_round` 时保留新炮原生冷却。复盘时核对 `round_start` 的 `cobs_reset_executed`、`cobs_reset`、`cobs_reset_skipped` 和 `cobs_reset_reason`，区分未执行与执行后无改动。
 - **相对路径解析**：配置文件中的 `script`、`workspace`、`resume_save` 与 `sampling_rules` 相对该配置文件所在目录解析。
 - **倍速红线**：真机倍速推荐 **`3` 至 `5`**（最终验收建议 `3.0`）；**禁止使用 `8`**，高倍速易引发帧调度与状态同步抖动。
 
@@ -102,7 +103,7 @@ avz-agent run --run-config workspaces/<name>/run_00.toml `
 - **复现正时刻操作与收尾**：选用第 `W` 波快照（该波已刷出僵尸分布固定）。
 - **复现负时刻预判与跨波衔接**：选用第 `W-1` 或 `W-2` 波快照，确保完整经过第 `W` 波的负时刻窗口。
 - **脚本初始化约束**：`AvZ2` 会跳过早于续档波次的时间连接。`aCobManager.AutoSetList()` / `SetList(...)` 与 `aIceFiller.Start(...)` 必须置于 `AScript()` 顶层（或判断 `ANowWave() > 1` 立即启动），不可仅写在 `ATime(1, -599)` 内。
-- **首轮现场保护**：续档首轮保留原存档阵型、阳光、卡槽冷却、玉米炮冷却与出怪；若 `rounds > 1`，自第二轮起恢复常规轮间设置。
+- **续档现场保护**。全会话禁止重铺与重置炮冷却，冲突配置会触发警告，原因码为 `resume_save`。首轮另保留存档的初始阳光、卡槽冷却和出怪，第二轮起恢复按配置注怪。
 
 ## 五、战报与血量块（HP Chunk）复盘铁律
 

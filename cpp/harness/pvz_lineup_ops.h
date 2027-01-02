@@ -1,4 +1,4 @@
-// In-process PvZ 1.0.0.1051 EN lineup placement and Cob Cannon reset helpers.
+// In-process PvZ 1.0.0.1051 EN lineup placement helpers.
 // Layering order and native call addresses match external/pvztoolkit/src/pvz.cpp
 // and external/pvztoolkit/src/data.cpp (GPL-3.0).
 // License: GPL-3.0 (see cpp/LICENSE).
@@ -16,8 +16,6 @@ struct PlacementStats {
     int plants_placed = 0;
     int graves_placed = 0;
     int ladders_placed = 0;
-    int cob_count = 0;
-    int cobs_reset = 0;
 };
 
 // Clear grid items with matching types (1=grave, 2=crater, 3=ladder, 11=rake).
@@ -33,12 +31,8 @@ void ClearAllPlants();
 
 // Place lineup in exact pvztoolkit SetLineup layering order:
 //   clear -> lily/pot -> main plants (+ wake + potato/sunshroom grow)
-//   -> pumpkin -> coffee -> grave -> ladder -> reset cobs ready.
+//   -> pumpkin -> coffee -> grave -> ladder.
 PlacementStats ApplyLineupToBoard(const RunConfig& cfg);
-
-// Immediately set every living Cob Cannon to STATE_COBCANNON_READY (37)
-// with StateCountdown() = 0. Returns {total_live_cobs, cobs_reset}.
-std::pair<int, int> ResetAllCobCannonsReady();
 
 // Count living, uncrushed plants and Cob Cannons.
 int CountLivePlants();

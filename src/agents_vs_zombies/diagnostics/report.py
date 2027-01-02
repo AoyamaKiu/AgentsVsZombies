@@ -281,6 +281,23 @@ class _RoundIndex:
             self.by_wave[wave] = first, end
 
 
+def _cob_initialization(timeline):
+    start = next((e for e in timeline if e["event"] == "round_start"), None)
+    if not start or "cobs_reset_executed" not in start:
+        return None
+    status = "已执行" if start["cobs_reset_executed"] else "未执行"
+    parts = [f"玉米炮初始化{status}"]
+    if "cob_count" in start:
+        parts.append(f"共 {start['cob_count']} 门")
+    if "cobs_reset" in start:
+        parts.append(f"清零倒计时 {start['cobs_reset']} 门")
+    if "cobs_reset_skipped" in start:
+        parts.append(f"跳过 {start['cobs_reset_skipped']} 门")
+    if start.get("cobs_reset_reason"):
+        parts.append(f"原因 {start['cobs_reset_reason']}")
+    return "，".join(parts) + "。"
+
+
 def _battle_lines(report, indexes):
     links = {}
     wave_lines = {}
@@ -306,6 +323,8 @@ def _battle_lines(report, indexes):
             after = r["flags_after"] if r["flags_after"] is not None else "?"
             lines.append(f"{r['waves']} 波，旗数 {before} → {after}，阳光变化 {sun}，"
                          f"核心损失 {r['core_losses']} 株。")
+            if initialization := _cob_initialization(r["timeline"]):
+                lines.append(f"- {initialization}")
         for source, line in _details(r, scene):
             if source is not None and id(source) in index.by_source:
                 links[len(lines)] = index.by_source[id(source)]

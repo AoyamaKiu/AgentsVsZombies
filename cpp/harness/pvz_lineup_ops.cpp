@@ -1,4 +1,4 @@
-// In-process PvZ 1.0.0.1051 EN lineup placement and Cob Cannon reset helpers.
+// In-process PvZ 1.0.0.1051 EN lineup placement helpers.
 // All addresses and offsets verified against:
 //   - external/pvztoolkit/src/data.cpp (data_1_0_0_1051_en, lines 417-605)
 //   - external/pvztoolkit/src/pvz.cpp (asm_put_plant, SetLineup, ClearAllPlants, ClearGridItems)
@@ -20,10 +20,6 @@ namespace {
 
 // Native PvZ 1.0.0.1051 EN addresses from external/pvztoolkit/src/data.cpp:417-605.
 constexpr size_t kPlantStructSize = 0x14c;
-
-// Plant state constant from external/AsmVsZombies/inc/avz_pvz_struct.h:596
-// and external/PlantsVsZombies-decompilation/Lawn/Plant.cpp:1697.
-constexpr int kStateCobCannonReady = 37;
 
 // Mushroom sleep mask verbatim from external/pvztoolkit/inc/lineup.h:27-32.
 constexpr bool kMaySleep[48] = {
@@ -183,28 +179,6 @@ APlant* PutPlantNative(int row0, int col0, int type, bool imitater) {
     return placed;
 }
 
-std::pair<int, int> ResetAllCobCannonsReady() {
-    int total = 0;
-    int reset = 0;
-    auto* main_obj = AGetMainObject();
-    if (!main_obj)
-        return {0, 0};
-    int count_max = main_obj->PlantCountMax();
-    auto* arr = main_obj->PlantArray();
-    for (int i = 0; i < count_max; ++i) {
-        APlant* p = arr + i;
-        if (p->Rank() && p->Index() == i && !p->IsDisappeared() && !p->IsCrushed() && p->Type() == ACOB_CANNON) {
-            ++total;
-            if (p->State() != kStateCobCannonReady || p->StateCountdown() != 0) {
-                p->State() = kStateCobCannonReady;
-                p->StateCountdown() = 0;
-                ++reset;
-            }
-        }
-    }
-    return {total, reset};
-}
-
 PlacementStats ApplyLineupToBoard(const RunConfig& cfg) {
     PlacementStats stats;
     auto* main_obj = AGetMainObject();
@@ -286,10 +260,6 @@ PlacementStats ApplyLineupToBoard(const RunConfig& cfg) {
         }
     }
 
-    // 7. Reset all Cob Cannons to READY (37) with zero countdown.
-    auto [cob_count, cobs_reset] = ResetAllCobCannonsReady();
-    stats.cob_count = cob_count;
-    stats.cobs_reset = cobs_reset;
     return stats;
 }
 
